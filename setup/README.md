@@ -52,6 +52,23 @@ The GUI looks for the agent binary next to itself and installs it to
 
 ## Windows GUI builds
 
+### Inno Setup Installer (Recommended)
+
+`VaultGuard-Agent.iss` packages `VaultGuard-Agent.exe` and `VaultGuard-Agent-Setup-Console.exe` into a single native Windows installer (`dist/windows/VaultGuard-Agent-Setup.exe`) with UAC elevation, an enrollment wizard page (Server URL + Enrollment Token), Windows Service registration, and Add/Remove Programs uninstallation:
+
+```powershell
+# 1. Build the Windows agent and console setup helper
+cd agent
+$env:GOOS="windows"; $env:GOARCH="amd64"; $env:CGO_ENABLED="0"
+go build -trimpath -o ..\dist\windows\VaultGuard-Agent.exe .\cmd\agent
+go build -trimpath -o ..\dist\windows\VaultGuard-Agent-Setup-Console.exe .\cmd\agent-setup
+
+# 2. Compile the Inno Setup installer
+& "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" ..\setup\VaultGuard-Agent.iss
+```
+
+### Fyne GUI (Alternative)
+
 Fyne cross-compilation (Linux → Windows GUI) needs a Windows-capable C
 toolchain and is **not** supported on the current Linux Jenkins node — GUI
 packaging requires a **Windows build agent** (future infra). The Linux

@@ -26,9 +26,10 @@ import (
 
 func main() {
 	var (
-		flagServer = flag.String("server", "", "VaultGuard server URL (e.g. https://vault.example.com/vaultguard/api)")
-		flagToken  = flag.String("token", "", "one-time enrollment token (empty = upgrade with existing credential)")
-		flagExe    = flag.String("exe", "", "agent binary to install (default: next to this setup exe)")
+		flagServer         = flag.String("server", "", "VaultGuard server URL (e.g. https://vault.example.com/vaultguard/api)")
+		flagToken          = flag.String("token", "", "one-time enrollment token (empty = upgrade with existing credential)")
+		flagExe            = flag.String("exe", "", "agent binary to install (default: next to this setup exe)")
+		flagNonInteractive = flag.Bool("non-interactive", false, "do not prompt on stdin or wait for Enter on exit (for Inno Setup / automation)")
 	)
 	flag.Parse()
 
@@ -45,7 +46,9 @@ func main() {
 		if fs, err := agent.ReadConfigFile(agent.DefaultConfigFile()); err == nil {
 			saved = strings.TrimSpace(fs.ServerURL)
 		}
-		if saved != "" {
+		if *flagNonInteractive {
+			server = saved
+		} else if saved != "" {
 			server = promptLine("Server URL [" + saved + "]: ")
 			if server == "" {
 				server = saved
@@ -55,11 +58,11 @@ func main() {
 		}
 	}
 	token := *flagToken
-	if token == "" && !flagPassed("token") {
+	if token == "" && !flagPassed("token") && !*flagNonInteractive {
 		fmt.Println("Enrollment token (one-time, from Dashboard → Agents → Add Agent).")
 		fmt.Println("Leave empty to upgrade an existing install (credential preserved).")
 		token = promptLine("Token (input echoes — single-use, never stored): ")
-	} else if token != "" {
+	} else if token != "" && !*flagNonInteractive {
 		fmt.Println("WARNING: -token is visible in the process list; prefer interactive entry.")
 	}
 
@@ -83,14 +86,18 @@ func main() {
 	}
 	if err := ctl.Run(server, strings.TrimSpace(token)); err != nil {
 		fmt.Fprintln(os.Stderr, "Setup failed:", err)
-		pressEnterToExit()
+		if !*flagNonInteractive {
+			pressEnterToExit()
+		}
 		os.Exit(1)
 	}
 	if ctl.Result != nil {
 		fmt.Printf("\nComplete: machine %s, agent %s — service running.\n",
 			ctl.Result.MachineName, ctl.Result.AgentID)
 	}
-	pressEnterToExit()
+	if !*flagNonInteractive {
+		pressEnterToExit()
+	}
 }
 
 // pressEnterToExit keeps a double-clicked console window open so the result

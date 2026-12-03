@@ -53,16 +53,25 @@ func (in *Installer) InstalledExePath() string {
 }
 
 // CopyExecutable installs the agent binary next to the service entrypoint.
+// If source and destination already refer to the same file (e.g. an external
+// installer like Inno Setup placed both binaries in InstallDir), it is a no-op
+// so opening the destination with O_TRUNC never truncates the source.
 func (in *Installer) CopyExecutable() error {
 	if in.AgentExeSource == "" {
 		return fmt.Errorf("agent executable source not set")
+	}
+	dstPath := in.InstalledExePath()
+	if srcInfo, err := os.Stat(in.AgentExeSource); err == nil {
+		if dstInfo, err := os.Stat(dstPath); err == nil && os.SameFile(srcInfo, dstInfo) {
+			return nil
+		}
 	}
 	src, err := os.Open(in.AgentExeSource)
 	if err != nil {
 		return fmt.Errorf("open agent executable: %w", err)
 	}
 	defer src.Close()
-	dst, err := os.OpenFile(in.InstalledExePath(), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0755)
+	dst, err := os.OpenFile(dstPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0755)
 	if err != nil {
 		return fmt.Errorf("write agent executable: %w", err)
 	}
