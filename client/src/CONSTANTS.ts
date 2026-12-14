@@ -8,11 +8,17 @@
 
 const env = import.meta.env
 
+const isTauriRuntime =
+  typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+
 // Base URL of the VaultGuard REST API (no trailing slash).
 // Relative by default so the dashboard works on localhost, LAN IPs, and
 // behind the docker nginx proxy. In `npm run dev`, vite.config.ts proxies
-// this path to the Go server.
-export const API_BASE_URL: string = env.VITE_API_URL || '/vaultguard/api'
+// this path to the Go server. Inside Tauri desktop runtime, defaults directly
+// to the bundled loopback server unless VITE_API_URL overrides it.
+export const API_BASE_URL: string =
+  env.VITE_API_URL ||
+  (isTauriRuntime ? 'http://127.0.0.1:7541/vaultguard/api' : '/vaultguard/api')
 
 // Subpath the SPA is served from (vite `base`, e.g. `/vaultguard`).
 export const APP_BASE_PATH: string = (env.BASE_URL ?? '/').replace(/\/$/, '')

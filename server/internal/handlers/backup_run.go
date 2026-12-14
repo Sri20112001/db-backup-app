@@ -39,7 +39,7 @@ func (h *BackupRunHandler) List(c *gin.Context) {
 	query = query.Joins("LEFT JOIN backup_jobs ON backup_jobs.id = backup_runs.backup_job_id")
 	// Free-text search across the parent job name.
 	if p.Search != "" {
-		query = query.Where("backup_jobs.name ILIKE ?", "%"+escapeLike(p.Search)+"%")
+		query = query.Where("LOWER(backup_jobs.name) LIKE LOWER(?)", "%"+escapeLike(p.Search)+"%")
 	}
 
 	var total int64

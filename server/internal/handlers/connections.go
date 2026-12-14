@@ -125,7 +125,7 @@ func (h *ConnectionHandler) List(c *gin.Context) {
 	}
 	if p.Search != "" {
 		like := "%" + escapeLike(p.Search) + "%"
-		query = query.Where("database_connections.name ILIKE ? OR database_connections.host ILIKE ?", like, like)
+		query = query.Where("LOWER(database_connections.name) LIKE LOWER(?) OR LOWER(database_connections.host) LIKE LOWER(?)", like, like)
 	}
 
 	var total int64

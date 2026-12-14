@@ -53,7 +53,7 @@ func (h *AgentHandler) List(c *gin.Context) {
 	}
 	if p.Search != "" {
 		like := "%" + escapeLike(p.Search) + "%"
-		query = query.Where("agents.name ILIKE ? OR agents.machine_name ILIKE ?", like, like)
+		query = query.Where("LOWER(agents.name) LIKE LOWER(?) OR LOWER(agents.machine_name) LIKE LOWER(?)", like, like)
 	}
 
 	var total int64

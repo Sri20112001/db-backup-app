@@ -1,0 +1,12 @@
+{
+  "name": "vaultguard-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build:client": "node -e \"const { execSync } = require('child_process'); execSync('npm run build', { cwd: '../client', stdio: 'inherit', env: { ...process.env, VITE_BASE_PATH: '/', VITE_API_URL: 'http://127.0.0.1:7541/vaultguard/api' } });\"",
+    "build:sidecars": "powershell -ExecutionPolicy Bypass -File ./build-sidecars.ps1",
+    "tauri": "cargo tauri",
+    "dev": "cargo tauri dev",
+    "build": "npm run build:client && npm run build:sidecars && cargo tauri build"
+  }
+}

@@ -4,7 +4,7 @@ import tailwindcss from '@tailwindcss/vite'
 import { defineConfig } from 'vite'
 
 export default defineConfig({
-  base: '/vaultguard/',
+  base: process.env.VITE_BASE_PATH || '/vaultguard/',
   plugins: [
     tailwindcss(),
     react(),

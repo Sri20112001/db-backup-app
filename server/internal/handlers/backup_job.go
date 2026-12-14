@@ -94,7 +94,7 @@ func (h *BackupJobHandler) List(c *gin.Context) {
 	}
 	if p.Search != "" {
 		like := "%" + escapeLike(p.Search) + "%"
-		query = query.Where("backup_jobs.name ILIKE ? OR backup_jobs.source_path ILIKE ?", like, like)
+		query = query.Where("LOWER(backup_jobs.name) LIKE LOWER(?) OR LOWER(backup_jobs.source_path) LIKE LOWER(?)", like, like)
 	}
 
 	var total int64

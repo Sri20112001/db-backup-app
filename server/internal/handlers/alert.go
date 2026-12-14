@@ -40,7 +40,7 @@ func (h *AlertHandler) List(c *gin.Context) {
 	// Free-text search across title and message.
 	if p.Search != "" {
 		like := "%" + escapeLike(p.Search) + "%"
-		query = query.Where("title ILIKE ? OR message ILIKE ?", like, like)
+		query = query.Where("LOWER(title) LIKE LOWER(?) OR LOWER(message) LIKE LOWER(?)", like, like)
 	}
 
 	var total int64

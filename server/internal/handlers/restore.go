@@ -47,7 +47,7 @@ func (h *RestoreHandler) List(c *gin.Context) {
 		query = query.
 			Joins("LEFT JOIN backup_runs ON backup_runs.id = restore_jobs.backup_run_id").
 			Joins("LEFT JOIN backup_jobs ON backup_jobs.id = backup_runs.backup_job_id").
-			Where("restore_jobs.destination_path ILIKE ? OR restore_jobs.target_database ILIKE ? OR backup_jobs.name ILIKE ?",
+			Where("LOWER(restore_jobs.destination_path) LIKE LOWER(?) OR LOWER(restore_jobs.target_database) LIKE LOWER(?) OR LOWER(backup_jobs.name) LIKE LOWER(?)",
 				like, like, like)
 	}
 

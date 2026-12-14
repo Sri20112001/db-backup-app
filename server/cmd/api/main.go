@@ -29,7 +29,11 @@ func main() {
 	// the version row is left dirty and the server refuses to guess — clear it
 	// with the migrate CLI (`… force <version>`) after confirming which half
 	// of that version actually applied.
-	if err := db.MigrateUp(cfg.DatabaseURL); err != nil {
+	if db.IsSQLiteDSN(cfg.DatabaseURL) {
+		if err := db.Migrate(database); err != nil {
+			log.Fatal().Err(err).Msg("failed to run SQLite migrations")
+		}
+	} else if err := db.MigrateUp(cfg.DatabaseURL); err != nil {
 		log.Fatal().Err(err).Msg("failed to run migrations")
 	}
 

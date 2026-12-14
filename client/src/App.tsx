@@ -2,6 +2,7 @@ import { useEffect, lazy, Suspense } from 'react'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { useAuthStore } from './store/authStore'
 import { useUIStore } from './store/uiStore'
+import { APP_BASE_PATH } from './CONSTANTS'
 import AppLayout from './components/AppLayout'
 
 const LoginPage = lazy(() => import('./features/auth/components/LoginPage'))
@@ -49,7 +50,7 @@ const App = () => {
   }, [])
 
   return (
-    <BrowserRouter basename="/vaultguard">
+    <BrowserRouter basename={APP_BASE_PATH || undefined}>
       <Suspense fallback={<PageLoadingFallback />}>
         <Routes>
           <Route path="/login" element={<LoginPage />} />

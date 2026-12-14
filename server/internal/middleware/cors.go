@@ -29,8 +29,13 @@ func originAllowed(origin string, allowed []string) bool {
 		}
 	}
 	lower := strings.ToLower(norm)
-	for _, host := range []string{"localhost", "127.0.0.1", "[::1]"} {
-		if strings.HasPrefix(lower, "http://"+host) || strings.HasPrefix(lower, "https://"+host) {
+	for _, prefix := range []string{
+		"http://localhost", "https://localhost",
+		"http://127.0.0.1", "https://127.0.0.1",
+		"http://[::1]", "https://[::1]",
+		"tauri://localhost", "http://tauri.localhost", "https://tauri.localhost",
+	} {
+		if strings.HasPrefix(lower, prefix) {
 			return true
 		}
 	}
