@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   Pencil,
@@ -16,132 +16,49 @@ import {
   AlertCircle,
   ChevronRight,
 } from 'lucide-react'
-import { agentApi, connectionsApi } from '@/services/api'
-import { useAuthStore } from '@/store/authStore'
-import { useUIStore } from '@/store/uiStore'
-import type { Agent, DatabaseConnection, TableInfo } from '@/types'
-import { formatBytes } from '@/utils/format'
 import { DbTypeIcon } from '@/components/ui/SourceIcons'
 import { typeLabel } from '@/components/ui/typeLabel'
-import { badgeDotClass, badgeToneClass, connectionBadge, agentLifecycleOf } from '@/utils/connectionStatus'
+import { badgeDotClass, badgeToneClass } from '@/utils/connectionStatus'
 import { Page, PageHeader } from '@/components/Page'
+import { useConnectionDetail } from '../hooks/useConnectionDetail'
 import ConnectionModal from './ConnectionModal'
 
-type TabType = 'databases' | 'settings'
-
-// Full-page connection detail (replaces the old modal): same database
-// explorer and spec sheets, but reachable by URL, back-button friendly, and
-// with room to breathe on wide screens.
+// Full-page connection detail: database explorer and spec sheets, reachable
+// by URL and back-button friendly.
 const ConnectionDetailPage = () => {
   const { id = '' } = useParams<{ id: string }>()
   const navigate = useNavigate()
-  const { currentOrg } = useAuthStore()
-  const { addToast } = useUIStore()
-
-  const [conn, setConn] = useState<DatabaseConnection | null>(null)
-  const [agents, setAgents] = useState<Agent[]>([])
-  const [isLoading, setIsLoading] = useState(true)
-  const [loadError, setLoadError] = useState<string | null>(null)
-  const [refreshing, setRefreshing] = useState(false)
   const [showEdit, setShowEdit] = useState(false)
 
-  const [activeTab, setActiveTab] = useState<TabType>('databases')
-  const [filter, setFilter] = useState('')
-  const [tableFilter, setTableFilter] = useState('')
-  const [copiedDb, setCopiedDb] = useState<string | null>(null)
-  const [selectedDb, setSelectedDb] = useState<string | null>(null)
-  const [tables, setTables] = useState<Record<string, TableInfo[]>>({})
-  const [loadingTables, setLoadingTables] = useState<string | null>(null)
-  const [tablesError, setTablesError] = useState<string | null>(null)
-
-  const load = useCallback(() => {
-    if (!currentOrg || !id) return
-    setIsLoading(true)
-    setLoadError(null)
-    Promise.all([
-      connectionsApi.get(currentOrg.id, id),
-      agentApi.list(currentOrg.id, { limit: 200 }),
-    ])
-      .then(([c, a]) => {
-        setConn(c)
-        setAgents(a.data)
-        setSelectedDb((prev) => prev ?? c.databases[0]?.name ?? null)
-      })
-      .catch((e: unknown) => setLoadError(e instanceof Error ? e.message : 'Connection not found.'))
-      .finally(() => setIsLoading(false))
-  }, [currentOrg, id])
-
-  useEffect(() => { load() }, [load])
-
-  const c = conn
-  const agentName = c ? (c.agent?.name ?? agents.find((a) => a.id === c.agent_id)?.name ?? '—') : '—'
-  const agentObj = c ? (c.agent ?? agents.find((a) => a.id === c.agent_id)) : undefined
-  const lifecycle = c ? (c.agent_lifecycle ?? agentLifecycleOf(agentObj)) : undefined
-  const agentOnline = lifecycle ? lifecycle === 'ONLINE' : agentObj?.status === 'ONLINE'
-  // Derived badge: leads with agent lifecycle so a stale "Connected" from the
-  // last server-side check can't mask a pending/offline/revoked agent.
-  const badge = c ? connectionBadge(c) : null
-
-  const filteredDatabases = useMemo(() => {
-    if (!c || !filter.trim()) return c?.databases ?? []
-    const q = filter.toLowerCase().trim()
-    return c.databases.filter((db) => db.name.toLowerCase().includes(q))
-  }, [c, filter])
-
-  const visibleTables = useMemo(() => {
-    if (!selectedDb || !tables[selectedDb]) return []
-    if (!tableFilter.trim()) return tables[selectedDb]
-    const q = tableFilter.toLowerCase().trim()
-    return tables[selectedDb].filter(
-      (t) => t.name.toLowerCase().includes(q) || (t.schema && t.schema.toLowerCase().includes(q))
-    )
-  }, [tables, selectedDb, tableFilter])
-
-  const fmtSize = (b: number) => (b >= 0 ? formatBytes(b) : '—')
-
-  const fetchTables = async (dbName: string) => {
-    setSelectedDb(dbName)
-    setTablesError(null)
-    setTableFilter('')
-    if (tables[dbName] || !currentOrg || !c) return
-
-    setLoadingTables(dbName)
-    try {
-      const res = await connectionsApi.tables(currentOrg.id, c.id, dbName)
-      setTables((prev) => ({ ...prev, [dbName]: res.tables }))
-    } catch (e) {
-      setTablesError(e instanceof Error ? e.message : 'Could not inspect schema.')
-    } finally {
-      setLoadingTables(null)
-    }
-  }
-
-  const handleCopy = (val: string) => {
-    navigator.clipboard.writeText(val)
-    setCopiedDb(val)
-    setTimeout(() => setCopiedDb(null), 1500)
-  }
-
-  const handleRefresh = async () => {
-    if (!currentOrg || !c) return
-    setRefreshing(true)
-    try {
-      const res = await connectionsApi.databases(currentOrg.id, c.id)
-      setConn({ ...c, databases: res.databases, database_count: res.databases.length })
-      addToast('success', res.cached ? `Using cached list (${res.databases.length} databases)` : `Found ${res.databases.length} databases`)
-    } catch {
-      addToast('error', 'Failed to refresh databases')
-    } finally {
-      setRefreshing(false)
-    }
-  }
-
-  const selectedStats = useMemo(() => {
-    const list = selectedDb ? tables[selectedDb] : null
-    if (!list) return null
-    const totalRows = list.reduce((acc, t) => acc + (t.rows > 0 ? t.rows : 0), 0)
-    return { tableCount: list.length, totalRows }
-  }, [tables, selectedDb])
+  const {
+    conn: c,
+    agents,
+    isLoading,
+    loadError,
+    refreshing,
+    activeTab,
+    setActiveTab,
+    filter,
+    setFilter,
+    tableFilter,
+    setTableFilter,
+    copiedDb,
+    selectedDb,
+    tables,
+    loadingTables,
+    tablesError,
+    agentName,
+    agentOnline,
+    badge,
+    filteredDatabases,
+    visibleTables,
+    selectedStats,
+    fmtSize,
+    load,
+    fetchTables,
+    handleCopy,
+    handleRefresh,
+  } = useConnectionDetail(id)
 
   if (isLoading) {
     return (
