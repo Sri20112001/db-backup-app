@@ -64,6 +64,8 @@ const AgentEnrollmentPanel = ({ defaultName = '', onGenerated }: AgentEnrollment
   const [isGenerating, setIsGenerating] = useState(false)
   const [copied, setCopied] = useState(false)
   const [copiedUrl, setCopiedUrl] = useState(false)
+  const [copiedLinuxCmd, setCopiedLinuxCmd] = useState(false)
+  const [platformTab, setPlatformTab] = useState<'windows' | 'linux'>('windows')
   const [pendingTokens, setPendingTokens] = useState<EnrollmentTokenInfo[]>([])
   const [revokingTokenId, setRevokingTokenId] = useState<string | null>(null)
 
@@ -110,6 +112,17 @@ const AgentEnrollmentPanel = ({ defaultName = '', onGenerated }: AgentEnrollment
     copyToClipboard(serverUrl)
     setCopiedUrl(true)
     setTimeout(() => setCopiedUrl(false), 2000)
+  }
+
+  const linuxEnrollCommand = enroll
+    ? `sudo env AGENT_SERVER="${serverUrl}" AGENT_ENROLLMENT_TOKEN="${enroll.enrollment_token}" ./vaultguard-agent`
+    : ''
+
+  const handleCopyLinuxCmd = () => {
+    if (!linuxEnrollCommand) return
+    copyToClipboard(linuxEnrollCommand)
+    setCopiedLinuxCmd(true)
+    setTimeout(() => setCopiedLinuxCmd(false), 2000)
   }
 
   const handleRevokeToken = async (id: string) => {
@@ -242,15 +255,43 @@ const AgentEnrollmentPanel = ({ defaultName = '', onGenerated }: AgentEnrollment
         <li className="flex gap-3">
           <StepBadge n={3} state={hasToken ? 'active' : 'pending'} />
           <div className="flex-1 min-w-0">
-            <p className={stepTitle(hasToken)}>Run setup on the machine</p>
-            {hasToken && (
+            <div className="flex items-center justify-between gap-2">
+              <p className={stepTitle(hasToken)}>Run setup on the machine</p>
+              {hasToken && (
+                <div className="inline-flex rounded-lg border border-surface-variant bg-surface-container-low p-0.5 text-[11.5px]">
+                  <button
+                    type="button"
+                    onClick={() => setPlatformTab('windows')}
+                    className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
+                      platformTab === 'windows'
+                        ? 'bg-primary text-on-primary'
+                        : 'text-on-surface-variant hover:text-on-surface'
+                    }`}
+                  >
+                    Windows
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPlatformTab('linux')}
+                    className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
+                      platformTab === 'linux'
+                        ? 'bg-primary text-on-primary'
+                        : 'text-on-surface-variant hover:text-on-surface'
+                    }`}
+                  >
+                    Linux
+                  </button>
+                </div>
+              )}
+            </div>
+            {hasToken && platformTab === 'windows' && (
               <div className="mt-2 flex flex-col gap-2">
                 <p className="text-[12.5px] text-on-surface-variant leading-relaxed">
-                  Run{' '}
+                  Run the{' '}
                   <code className="font-mono text-[12px] px-1.5 py-0.5 rounded bg-surface-container-high text-on-surface">
                     VaultGuard-Agent-Setup.exe
                   </code>{' '}
-                  as administrator on the machine you want to protect, then paste the token when prompted.
+                  installer as administrator on the machine you want to protect, then enter the Server URL and token when prompted.
                 </p>
                 <div className="flex items-center gap-2 px-2.5 py-2 rounded-lg bg-surface-container-low border border-surface-variant">
                   <span className="text-[11.5px] text-on-surface-variant shrink-0">Server URL</span>
@@ -276,6 +317,28 @@ const AgentEnrollmentPanel = ({ defaultName = '', onGenerated }: AgentEnrollment
                   <span className="font-mono">VaultGuard-Agent-Setup-Console.exe</span>{' '}
                   — paste the token at the prompt.
                 </p>
+              </div>
+            )}
+            {hasToken && platformTab === 'linux' && (
+              <div className="mt-2 flex flex-col gap-2">
+                <p className="text-[12.5px] text-on-surface-variant leading-relaxed">
+                  Run this command on your Linux host (with <code className="font-mono text-[12px]">sudo</code> so credentials can be saved to <code className="font-mono text-[12px]">/etc/vaultguard</code>):
+                </p>
+                <div className="flex items-start gap-2 p-2.5 rounded-lg bg-surface-container-highest border border-surface-variant">
+                  <code className="flex-1 min-w-0 font-mono text-[11.5px] text-on-surface break-all select-all">
+                    {linuxEnrollCommand}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={handleCopyLinuxCmd}
+                    aria-label={copiedLinuxCmd ? 'Command copied' : 'Copy Linux enrollment command'}
+                    className={`shrink-0 p-1.5 rounded transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+                      copiedLinuxCmd ? 'text-success' : 'text-on-surface-variant hover:bg-surface-container-high'
+                    }`}
+                  >
+                    {copiedLinuxCmd ? <Check size={14} /> : <Copy size={14} />}
+                  </button>
+                </div>
               </div>
             )}
           </div>

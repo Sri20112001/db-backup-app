@@ -1,13 +1,11 @@
-import { useState, useRef } from 'react'
+import { useRef } from 'react'
 import {
-  X, UploadCloud, CheckCircle2, AlertCircle, Database, FileText,
+  UploadCloud, CheckCircle2, AlertCircle, Database, FileText,
   Search, ShieldCheck, Loader2, Copy, Check, Table2, Layers
 } from 'lucide-react'
-import {
-  inspectFileHeader, calculateStreamingChecksum,
-  type InspectionResult
-} from '@/services/wasmInspector'
+import Modal from '@/components/ui/modal/Modal'
 import { formatBytes } from '@/utils/format'
+import { useArchiveInspector } from '../hooks/useArchiveInspector'
 
 interface ArchiveInspectorModalProps {
   onClose: () => void
@@ -20,107 +18,52 @@ export const ArchiveInspectorModal = ({
   expectedChecksum,
   initialJobName,
 }: ArchiveInspectorModalProps) => {
-  const [file, setFile] = useState<File | null>(null)
-  const [isAnalyzing, setIsAnalyzing] = useState(false)
-  const [inspection, setInspection] = useState<InspectionResult | null>(null)
-  const [isHashing, setIsHashing] = useState(false)
-  const [hashProgress, setHashProgress] = useState<number | null>(null)
-  const [calculatedHash, setCalculatedHash] = useState<string | null>(null)
-  const [targetChecksum, setTargetChecksum] = useState(expectedChecksum ?? '')
-  const [searchTerm, setSearchTerm] = useState('')
-  const [copiedHash, setCopiedHash] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
-
-  const handleFileChange = async (selectedFile: File) => {
-    setFile(selectedFile)
-    setInspection(null)
-    setCalculatedHash(null)
-    setHashProgress(null)
-    setIsAnalyzing(true)
-
-    try {
-      const result = await inspectFileHeader(selectedFile)
-      setInspection(result)
-    } catch (err) {
-      setInspection({
-        format: 'Unknown / Error',
-        header_valid: false,
-        metadata: {},
-        tables: [],
-        error: err instanceof Error ? err.message : 'Failed to parse archive header',
-      })
-    } finally {
-      setIsAnalyzing(false)
-    }
-  }
-
-  const handleComputeChecksum = async () => {
-    if (!file) return
-    setIsHashing(true)
-    setHashProgress(0)
-
-    try {
-      const hash = await calculateStreamingChecksum(file, (pct) => {
-        setHashProgress(pct)
-      })
-      setCalculatedHash(hash)
-    } catch (err) {
-      alert(err instanceof Error ? err.message : 'Hashing failed')
-    } finally {
-      setIsHashing(false)
-    }
-  }
-
-  const handleCopyHash = () => {
-    if (!calculatedHash) return
-    navigator.clipboard.writeText(calculatedHash)
-    setCopiedHash(true)
-    setTimeout(() => setCopiedHash(false), 2000)
-  }
-
-  const filteredTables = inspection?.tables.filter((t) =>
-    `${t.schema}.${t.name}`.toLowerCase().includes(searchTerm.toLowerCase())
-  ) ?? []
-
-  const isChecksumMatch =
-    calculatedHash && targetChecksum.trim()
-      ? calculatedHash.toLowerCase() === targetChecksum.trim().toLowerCase()
-      : null
+  const {
+    file,
+    isAnalyzing,
+    inspection,
+    isHashing,
+    hashProgress,
+    calculatedHash,
+    targetChecksum,
+    setTargetChecksum,
+    searchTerm,
+    setSearchTerm,
+    copiedHash,
+    filteredTables,
+    isChecksumMatch,
+    handleFileChange,
+    handleComputeChecksum,
+    handleCopyHash,
+    resetFile,
+  } = useArchiveInspector(expectedChecksum)
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150"
-    >
-      <div className="w-full max-w-2xl bg-surface-container-lowest border border-outline-variant/60 rounded-2xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden animate-in zoom-in-95 duration-150">
-        {/* Header */}
-        <div className="px-5 py-4 border-b border-outline-variant/40 flex items-center justify-between bg-surface-container-low shrink-0">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
-              <Database size={18} />
-            </div>
-            <div>
-              <h2 className="text-[16px] font-heading font-semibold text-on-surface">
-                Backup Archive Inspector
-              </h2>
-              <p className="text-[11.5px] text-on-surface-variant">
-                Client-side Wasm header parser & streaming SHA-256 verifier
-                {initialJobName ? ` for ${initialJobName}` : ''}
-              </p>
-            </div>
+    <Modal
+      isOpen
+      onClose={onClose}
+      size="2xl"
+      title={
+        <div className="flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
+            <Database size={18} />
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1 rounded-lg text-on-surface-variant hover:bg-surface-container-high transition-colors"
-          >
-            <X size={18} />
-          </button>
+          <div>
+            <h2 className="text-[16px] font-heading font-semibold text-on-surface">
+              Backup Archive Inspector
+            </h2>
+            <p className="text-[11.5px] text-on-surface-variant">
+              Client-side Wasm header parser & streaming SHA-256 verifier
+              {initialJobName ? ` for ${initialJobName}` : ''}
+            </p>
+          </div>
         </div>
-
+      }
+    >
+      <div className="flex flex-col gap-5">
         {/* Content */}
-        <div className="p-5 flex-1 overflow-y-auto flex flex-col gap-5">
+        <div className="flex flex-col gap-5">
           {/* Dropzone */}
           {!file ? (
             <div
@@ -168,11 +111,7 @@ export const ArchiveInspectorModal = ({
                 </div>
                 <button
                   type="button"
-                  onClick={() => {
-                    setFile(null)
-                    setInspection(null)
-                    setCalculatedHash(null)
-                  }}
+                  onClick={resetFile}
                   className="px-2.5 py-1 text-[11.5px] text-primary hover:underline font-medium shrink-0"
                 >
                   Choose another
@@ -355,7 +294,7 @@ export const ArchiveInspectorModal = ({
         </div>
 
         {/* Footer */}
-        <div className="px-5 py-3 border-t border-outline-variant/40 bg-surface-container-low flex justify-end">
+        <div className="pt-3 border-t border-outline-variant/40 flex justify-end">
           <button
             type="button"
             onClick={onClose}
@@ -365,7 +304,7 @@ export const ArchiveInspectorModal = ({
           </button>
         </div>
       </div>
-    </div>
+    </Modal>
   )
 }
 

@@ -72,7 +72,7 @@ const GettingStartedCard = () => {
               <div
                 className={`w-7 h-7 rounded-md flex items-center justify-center shrink-0 ${
                   done
-                    ? 'bg-emerald-500/10 text-emerald-600'
+                    ? 'bg-success-container text-on-success-container'
                     : 'bg-primary-container/30 text-primary'
                 }`}
               >

@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { authApi, orgApi } from '@/services/api'
 import { useAuthStore } from '@/store/authStore'
 import { useUIStore } from '@/store/uiStore'
-import { Loader2 } from 'lucide-react'
+import { Check, Loader2 } from 'lucide-react'
 import { Logo } from '@/components/ui/Logo'
 
 const RegisterPage = () => {
@@ -77,7 +77,7 @@ const RegisterPage = () => {
                 (step === 'org' && s === 'account') ? 'bg-primary text-on-primary' :
                 'bg-surface-container-high text-on-surface-variant'
               }`}>
-                {step === 'org' && s === 'account' ? '✓' : i + 1}
+                {step === 'org' && s === 'account' ? <Check size={12} /> : i + 1}
               </div>
               <span className="text-[12px] text-on-surface-variant">{s === 'account' ? 'Account' : 'Organization'}</span>
               {i === 0 && <div className={`flex-1 h-0.5 ${step === 'org' ? 'bg-primary' : 'bg-surface-container-high'}`} />}

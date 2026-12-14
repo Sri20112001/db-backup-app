@@ -1,9 +1,22 @@
-import { ArrowRight, Play } from 'lucide-react'
+import { ArrowRight, Check, Play, XCircle } from 'lucide-react'
 import StatusBadge from '@/components/StatusBadge'
 import { SkeletonListRow } from '@/components/Skeleton'
 import { formatDuration, formatRelative } from '@/utils/format'
 import type { JobHealth } from '@/types'
-import { fmtMinutes, slaColor, slaLabel } from '../utils/slaFormat'
+import { fmtMinutes, slaColor } from '../utils/slaFormat'
+
+const SlaStatusIcon = ({ status }: { status: string }) => {
+  if (status === 'OK') return <Check size={11} className="inline shrink-0" />
+  if (status === 'BREACH') {
+    return (
+      <span className="inline-flex items-center gap-0.5 font-semibold">
+        <XCircle size={11} className="shrink-0" />
+        BREACH
+      </span>
+    )
+  }
+  return <span>—</span>
+}
 
 const MAX_JOBS = 5
 
@@ -78,16 +91,20 @@ const JobsPanel = ({ health, isLoading, onRunNow, onNewJob, onSelectJob, onViewA
                 {' · '}{job.recovery_points} pts
               </p>
               {(job.rpo_target_minutes > 0 || job.sla_target_minutes > 0) && (
-                <p className="text-[11px] mt-0.5 truncate">
+                <p className="text-[11px] mt-0.5 truncate flex items-center gap-1.5">
                   {job.rpo_target_minutes > 0 && (
-                    <span className={slaColor(job.rpo_status)}>
-                      RPO {slaLabel(job.rpo_status)} {fmtMinutes(job.actual_rpo_minutes)}/{fmtMinutes(job.rpo_target_minutes)}
+                    <span className={`inline-flex items-center gap-1 ${slaColor(job.rpo_status)}`}>
+                      <span>RPO</span>
+                      <SlaStatusIcon status={job.rpo_status} />
+                      <span>{fmtMinutes(job.actual_rpo_minutes)}/{fmtMinutes(job.rpo_target_minutes)}</span>
                     </span>
                   )}
-                  {job.rpo_target_minutes > 0 && job.sla_target_minutes > 0 && <span className="text-on-surface-variant"> · </span>}
+                  {job.rpo_target_minutes > 0 && job.sla_target_minutes > 0 && <span className="text-on-surface-variant">·</span>}
                   {job.sla_target_minutes > 0 && (
-                    <span className={slaColor(job.sla_status)}>
-                      SLA {slaLabel(job.sla_status)} {formatDuration(job.last_duration_seconds)}/{fmtMinutes(job.sla_target_minutes)}
+                    <span className={`inline-flex items-center gap-1 ${slaColor(job.sla_status)}`}>
+                      <span>SLA</span>
+                      <SlaStatusIcon status={job.sla_status} />
+                      <span>{formatDuration(job.last_duration_seconds)}/{fmtMinutes(job.sla_target_minutes)}</span>
                     </span>
                   )}
                 </p>

@@ -3,7 +3,7 @@ import { NavLink, useNavigate, useLocation } from 'react-router-dom'
 import { useAuthStore } from '../store/authStore'
 import { useUIStore } from '../store/uiStore'
 import {
-  Archive, History, RotateCcw, Server,
+  Archive, History, RotateCcw, Server, Search,
   Database, Settings, LogOut, Building2, Sun, Moon, PlugZap, SlidersHorizontal,
   Menu, X
 } from 'lucide-react'
@@ -116,6 +116,20 @@ const AppHeader = () => {
 
           {/* Utilities */}
           <div className="shrink-0 flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new Event('vg:open-command-palette'))}
+              title="Quick jump (Ctrl+K)"
+              aria-label="Open command palette"
+              className="hidden sm:flex items-center gap-1.5 px-2.5 h-8 rounded-lg border border-surface-variant bg-surface-container-low text-[12px] text-on-surface-variant hover:text-on-surface hover:border-outline transition-colors mr-1"
+            >
+              <Search size={13} />
+              <span className="hidden md:inline">Jump</span>
+              <kbd className="px-1 py-0.2 text-[10px] font-mono rounded bg-surface-container-high text-on-surface-variant">
+                Ctrl K
+              </kbd>
+            </button>
+
             {/* Live WebSocket sync status badge */}
             <ConnectionStatusBadge />
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { agentApi, jobApi, storageApi } from '@/services/api'
 import { useAuthStore } from '@/store/authStore'
+import type { Agent } from '@/types'
 
 export interface OnboardingStatus {
   hasStorage: boolean
@@ -9,6 +10,15 @@ export interface OnboardingStatus {
   allDone: boolean
   isLoading: boolean
   reload: () => void
+}
+
+// An agent row is created in PENDING state when an enrollment token is minted;
+// only treat an agent as registered once it has actually enrolled (and isn't revoked).
+export function isEnrolledAgent(agent: Agent): boolean {
+  if (agent.lifecycle) {
+    return agent.lifecycle !== 'PENDING' && agent.lifecycle !== 'REVOKED'
+  }
+  return agent.status === 'ONLINE' || Boolean(agent.installed_at)
 }
 
 // Derives setup progress from live resources rather than a stored flag, so the
@@ -29,13 +39,13 @@ export const useOnboardingStatus = (): OnboardingStatus => {
     let cancelled = false
     setIsLoading(true)
     Promise.all([
-      storageApi.list(orgId).then((s) => s.length).catch(() => 0),
-      agentApi.list(orgId, { limit: 1 }).then((a) => a.total).catch(() => 0),
-      jobApi.list(orgId, { limit: 1 }).then((j) => j.total).catch(() => 0),
+      storageApi.list(orgId).then((s) => s.length > 0).catch(() => false),
+      agentApi.list(orgId, { limit: 100 }).then((a) => a.data.some(isEnrolledAgent)).catch(() => false),
+      jobApi.list(orgId, { limit: 1 }).then((j) => j.total > 0).catch(() => false),
     ])
-      .then(([storage, agents, jobs]) => {
+      .then(([hasStorage, hasAgent, hasJob]) => {
         if (cancelled) return
-        setCounts({ hasStorage: storage > 0, hasAgent: agents > 0, hasJob: jobs > 0 })
+        setCounts({ hasStorage, hasAgent, hasJob })
       })
       .finally(() => {
         if (!cancelled) setIsLoading(false)

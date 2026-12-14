@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, ChevronRight, Play, TrendingDown } from 'lucide-react'
+import { AlertTriangle, ArrowRight, CheckCircle2, ChevronRight, Play, TrendingDown } from 'lucide-react'
 import StatusBadge from '@/components/StatusBadge'
 import { formatRelative } from '@/utils/format'
 import type { JobHealth, SizeAnomaly } from '@/types'
@@ -52,8 +52,9 @@ const AttentionPanel = ({ failedJobs, anomalies, isLoading, onRunNow, onSelectJo
           </h2>
         </div>
         {failedJobs.length > 0 && (
-          <button type="button" onClick={onReviewAlerts} className="text-[12px] text-primary hover:underline shrink-0">
-            Review alerts →
+          <button type="button" onClick={onReviewAlerts} className="inline-flex items-center gap-1 text-[12px] text-primary hover:underline shrink-0">
+            Review alerts
+            <ArrowRight size={13} />
           </button>
         )}
       </div>

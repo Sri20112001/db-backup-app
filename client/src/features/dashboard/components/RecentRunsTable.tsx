@@ -1,3 +1,4 @@
+import { ArrowRight } from 'lucide-react'
 import StatusBadge from '@/components/StatusBadge'
 import { formatBytes, formatDuration, formatRelative } from '@/utils/format'
 import type { BackupRun } from '@/types'
@@ -21,8 +22,9 @@ const RecentRunsTable = ({ runs, isLoading, onOpenRun, onViewAll, onNewJob }: Re
         <h2 className="text-[13px] font-semibold text-on-surface">Recent Backup Executions</h2>
         <p className="text-[11px] text-on-surface-variant">Real-time pipeline run log</p>
       </div>
-      <button type="button" onClick={onViewAll} className="text-[12px] text-primary hover:underline shrink-0">
-        View all →
+      <button type="button" onClick={onViewAll} className="inline-flex items-center gap-1 text-[12px] text-primary hover:underline shrink-0">
+        View all
+        <ArrowRight size={13} />
       </button>
     </div>
     <div className="flex-1 min-h-0 overflow-y-auto">

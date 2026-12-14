@@ -2,8 +2,9 @@ import { useEffect, useState } from 'react'
 import { agentApi } from '@/services/api'
 import { useAuthStore } from '@/store/authStore'
 import AgentEnrollmentPanel from '@/features/agents/components/AgentEnrollmentPanel'
-import { ArrowRight, CheckCircle2, Loader2 } from 'lucide-react'
+import { ArrowLeft, ArrowRight, CheckCircle2, Loader2 } from 'lucide-react'
 import StepShell from '../components/StepShell'
+import { isEnrolledAgent } from '../hooks/useOnboardingStatus'
 
 interface AgentStepProps {
   onDone: () => void
@@ -14,7 +15,7 @@ const POLL_MS = 4000
 
 const AgentStep = ({ onDone, onBack }: AgentStepProps) => {
   const { currentOrg } = useAuthStore()
-  const [agentDetected, setAgentDetected] = useState(false)
+  const [connectedAgentName, setConnectedAgentName] = useState<string | null>(null)
 
   // The onboarding route renders outside AppLayout, so socket presence isn't
   // available here — poll the agent list instead to detect a fresh enrollment.
@@ -23,8 +24,11 @@ const AgentStep = ({ onDone, onBack }: AgentStepProps) => {
     let cancelled = false
     const check = async () => {
       try {
-        const res = await agentApi.list(currentOrg.id, { limit: 1 })
-        if (!cancelled && res.total > 0) setAgentDetected(true)
+        const res = await agentApi.list(currentOrg.id, { limit: 100 })
+        const enrolled = res.data.find(isEnrolledAgent)
+        if (!cancelled) {
+          setConnectedAgentName(enrolled ? enrolled.name || enrolled.machine_name || 'Agent' : null)
+        }
       } catch {
         // Keep polling; transient errors shouldn't break the wizard.
       }
@@ -37,6 +41,8 @@ const AgentStep = ({ onDone, onBack }: AgentStepProps) => {
     }
   }, [currentOrg])
 
+  const agentDetected = connectedAgentName !== null
+
   return (
     <StepShell title="Register an agent" subtitle="Install the agent on a machine, then enroll it with a one-time token.">
       <AgentEnrollmentPanel />
@@ -44,18 +50,19 @@ const AgentStep = ({ onDone, onBack }: AgentStepProps) => {
       {agentDetected ? (
         <div className="flex items-center gap-2.5 px-3 py-2.5 rounded-lg bg-success-container border border-success/30 text-[13px] font-medium text-on-success-container">
           <CheckCircle2 size={16} className="shrink-0 text-success" />
-          Agent connected — you're ready to create a backup job.
+          Agent "{connectedAgentName}" connected — you're ready to create a backup job.
         </div>
       ) : (
         <div className="flex items-center gap-2.5 px-3 py-2.5 rounded-lg bg-surface-container-low border border-surface-variant text-[12.5px] text-on-surface-variant">
           <Loader2 size={14} className="animate-spin shrink-0 text-on-surface-variant" />
-          Waiting for an agent to enroll — this page checks every few seconds.
+          Waiting for an agent to complete enrollment — this page checks every few seconds.
         </div>
       )}
 
       <div className="flex items-center justify-between">
-        <button type="button" onClick={onBack} className="text-[13px] text-on-surface-variant hover:text-on-surface transition-colors">
-          ← Back
+        <button type="button" onClick={onBack} className="inline-flex items-center gap-1 text-[13px] text-on-surface-variant hover:text-on-surface transition-colors">
+          <ArrowLeft size={14} />
+          Back
         </button>
         <div className="flex items-center gap-3">
           {!agentDetected && (

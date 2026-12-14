@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { useAuthStore } from '@/store/authStore'
 import { useOnboardingStore } from '@/store/onboardingStore'
@@ -25,9 +25,21 @@ const OnboardingPage = () => {
   const { hasStorage, hasAgent, hasJob, allDone, isLoading, reload } = useOnboardingStatus()
   const undismiss = useOnboardingStore((s) => s.undismiss)
   const [step, setStep] = useState(0)
+  const autoResumed = useRef(false)
   // Set the moment a job is created so the Done screen can confirm success
   // without waiting for the status refetch (and never over-claim on skip).
   const [jobCreated, setJobCreated] = useState(false)
+
+  // If the user already completed one or more steps (e.g. clicking "Resume setup"
+  // from the dashboard checklist), jump straight to the first incomplete step.
+  useEffect(() => {
+    if (isLoading || autoResumed.current) return
+    autoResumed.current = true
+    if (!allDone && (hasStorage || hasAgent || hasJob)) {
+      const nextStep = !hasStorage ? 1 : !hasAgent ? 2 : 3
+      setStep(nextStep)
+    }
+  }, [isLoading, allDone, hasStorage, hasAgent, hasJob])
 
   const effectiveHasJob = hasJob || jobCreated
   const doneFlags = [hasStorage, hasAgent, effectiveHasJob]
@@ -62,18 +74,25 @@ const OnboardingPage = () => {
             <p className="text-[12px] text-on-surface-variant">Initial setup</p>
           </div>
         </div>
-        <nav className="flex flex-col gap-1">
+        <nav className="flex flex-col gap-1" aria-label="Onboarding steps">
           {RAIL.map((s, i) => {
             const isDone = doneFlags[i]
             const isActive = step === i + 1
             const highlighted = isDone || isActive
             return (
-              <div key={s.label} className={`flex items-center gap-3 px-3 py-2.5 rounded-lg ${isActive ? 'bg-primary-container/40' : ''}`}>
+              <button
+                key={s.label}
+                type="button"
+                onClick={() => setStep(i + 1)}
+                className={`w-full text-left flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors ${
+                  isActive ? 'bg-primary-container/40' : 'hover:bg-surface-container-low'
+                }`}
+              >
                 <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${highlighted ? 'bg-primary text-on-primary' : 'bg-surface-container-high text-on-surface-variant'}`}>
                   {isDone ? <Check size={15} /> : <s.icon size={15} />}
                 </div>
                 <span className={`text-[13px] ${highlighted ? 'text-on-surface font-medium' : 'text-on-surface-variant'}`}>{s.label}</span>
-              </div>
+              </button>
             )
           })}
         </nav>
@@ -92,7 +111,7 @@ const OnboardingPage = () => {
         </div>
         <div className="flex-1 flex items-center justify-center px-6 pb-16">
           {step === 0 && <WelcomeStep onStart={() => setStep(1)} onSkip={skip} />}
-          {step === 1 && <StorageStep onDone={() => { reload(); setStep(2) }} onBack={() => setStep(0)} />}
+          {step === 1 && <StorageStep onDone={() => { reload(); setStep(2) }} onBack={() => setStep(0)} onSkip={() => setStep(2)} />}
           {step === 2 && <AgentStep onDone={() => { reload(); setStep(3) }} onBack={() => setStep(1)} />}
           {step === 3 && (
             <JobStep

@@ -4,7 +4,7 @@ import { useAuthStore } from '@/store/authStore'
 import { useUIStore } from '@/store/uiStore'
 import type { Agent, DatabaseConnection } from '@/types'
 import { formatBytes } from '@/utils/format'
-import { Loader2, RefreshCw } from 'lucide-react'
+import { ArrowLeft, Loader2, RefreshCw } from 'lucide-react'
 
 interface Props {
   connections: DatabaseConnection[]
@@ -125,8 +125,9 @@ const ConnectionDatabasePicker = ({
           <div className="flex flex-col gap-2">
             <input type="text" value={database} onChange={(e) => onDatabaseChange(e.target.value)} placeholder="mydb" className={`${inputCls} font-mono`} />
             {dbs.length > 0 && (
-              <button type="button" onClick={() => setManual(false)} className="self-start text-[12px] font-medium text-primary hover:underline">
-                ← Back to discovered list
+              <button type="button" onClick={() => setManual(false)} className="self-start inline-flex items-center gap-1 text-[12px] font-medium text-primary hover:underline">
+                <ArrowLeft size={13} />
+                Back to discovered list
               </button>
             )}
           </div>

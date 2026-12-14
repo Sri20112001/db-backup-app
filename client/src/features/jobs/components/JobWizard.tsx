@@ -4,7 +4,7 @@ import { jobApi, agentApi, storageApi, connectionsApi, policyApi } from '@/servi
 import { useAuthStore } from '@/store/authStore'
 import { useUIStore } from '@/store/uiStore'
 import type { Agent, StorageTarget, BackupPolicy, DatabaseConnection } from '@/types'
-import { ChevronRight, Check, Loader2 } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ChevronRight, Check, Loader2 } from 'lucide-react'
 import Action3DButton from '@/components/ui/Action3DButton'
 import FolderBrowser from '@/components/FolderBrowser'
 
@@ -234,13 +234,15 @@ const JobWizard = ({ onClose, onSaved, onCancel }: JobWizardProps = {}) => {
           <button
             type="button"
             onClick={() => (step === 0 ? (onCancel ? onCancel() : closeWizard()) : setStep((s) => s - 1))}
-            className="px-4 h-9 rounded-lg bg-surface-container-lowest border border-surface-variant text-on-surface text-[13px] font-medium hover:bg-surface-container-low transition-colors"
+            className="inline-flex items-center gap-1.5 px-4 h-9 rounded-lg bg-surface-container-lowest border border-surface-variant text-on-surface text-[13px] font-medium hover:bg-surface-container-low transition-colors"
           >
-            {step === 0 ? 'Cancel' : '← Back'}
+            {step > 0 && <ArrowLeft size={14} />}
+            {step === 0 ? 'Cancel' : 'Back'}
           </button>
           {step < WIZARD_STEPS.length - 1 ? (
             <Action3DButton type="button" onClick={() => setStep((s) => s + 1)} disabled={!canAdvance()}>
-              Next →
+              Next
+              <ArrowRight size={14} />
             </Action3DButton>
           ) : (
             <Action3DButton type="button" onClick={handleSubmit} disabled={isSubmitting}>

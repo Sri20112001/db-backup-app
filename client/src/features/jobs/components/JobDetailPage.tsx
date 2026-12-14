@@ -14,7 +14,7 @@ import EditJobModal from './EditJobModal'
 import Pagination from '@/components/Pagination'
 import { useRealtimeStore, mergeRunPatch } from '@/store/realtimeStore'
 import { formatBytes, formatDuration, formatRelative } from '@/utils/format'
-import { ChevronRight, Play, Loader2 } from 'lucide-react'
+import { ArrowRight, ChevronRight, Play, Loader2 } from 'lucide-react'
 import normalizeWindowsPath from '@/utils/normalizeWindowsPath'
 import Action3DButton from '@/components/ui/Action3DButton'
 import { Page } from '@/components/Page'
@@ -148,7 +148,10 @@ const JobDetailPage = () => {
                   <span className="text-[11px] text-on-surface-variant">Job-specific settings</span>
                 )}
                 <span className="text-[12px] text-on-surface-variant">{job.agent?.name}</span>
-                <span className="text-[12px] text-on-surface-variant">→ {job.storage_target?.name}</span>
+                <span className="inline-flex items-center gap-1 text-[12px] text-on-surface-variant">
+                  <ArrowRight size={12} />
+                  {job.storage_target?.name}
+                </span>
               </div>
             </div>
         </div>

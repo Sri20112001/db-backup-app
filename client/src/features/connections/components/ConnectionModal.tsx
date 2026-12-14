@@ -5,7 +5,8 @@ import { useUIStore } from '@/store/uiStore'
 import type { Agent, ConnectionType, DatabaseConnection, DatabaseInfo } from '@/types'
 import { AGENT_BROWSE_BASE_URL as BROWSE_BASE } from '@/CONSTANTS'
 import { DbTypeIcon } from '@/components/ui/SourceIcons'
-import { Loader2, X, DatabaseBackup, Radar } from 'lucide-react'
+import { Loader2, DatabaseBackup, Radar } from 'lucide-react'
+import Modal from '@/components/ui/modal/Modal'
 
 const DEFAULT_PORTS: Record<ConnectionType, number> = { POSTGRES: 5432, MONGODB: 27017, MSSQL: 1433 }
 
@@ -230,12 +231,13 @@ const ConnectionModal = ({ agents, editing, onClose, onSaved }: Props) => {
   const inputCls = 'w-full h-9 px-3 rounded-lg border border-surface-variant bg-surface-container-low text-[13px] text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all'
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
-      <div className="w-full max-w-lg bg-surface-container-lowest rounded-2xl border border-surface-variant shadow-xl p-6 flex flex-col gap-4 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between">
-          <h2 className="text-[16px] font-semibold text-on-surface">{editing ? 'Edit Connection' : 'Add Connection'}</h2>
-          <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-surface-container-high text-on-surface-variant"><X size={16} /></button>
-        </div>
+    <Modal
+      isOpen
+      onClose={onClose}
+      title={editing ? 'Edit Connection' : 'Add Connection'}
+      size="lg"
+    >
+      <div className="flex flex-col gap-4">
 
         <div>
           <label className="block text-[13px] font-medium text-on-surface-variant mb-1.5">Connection Name *</label>
@@ -347,7 +349,7 @@ const ConnectionModal = ({ agents, editing, onClose, onSaved }: Props) => {
           </button>
         </div>
       </div>
-    </div>
+    </Modal>
   )
 }
 

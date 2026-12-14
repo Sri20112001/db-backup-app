@@ -9,7 +9,7 @@ import SearchInput from '@/components/ui/SearchInput'
 import ScheduleBuilder from '@/components/ScheduleBuilder'
 import { cronIssue, describeSchedule } from '@/utils/schedule'
 import { Page, PageHeader } from '@/components/Page'
-import { Plus, Pencil, Trash2, X, SlidersHorizontal, HelpCircle } from 'lucide-react'
+import { Plus, Pencil, RotateCw, Trash2, X, SlidersHorizontal, HelpCircle } from 'lucide-react'
 
 const TIMEZONES = ['UTC', 'America/New_York', 'America/Chicago', 'America/Los_Angeles', 'Europe/London', 'Europe/Berlin', 'Asia/Tokyo']
 
@@ -183,7 +183,12 @@ const PoliciesPage = () => {
                 <span className="px-2 py-0.5 rounded bg-surface-container-high text-on-surface-variant">{p.mode === 'COMPRESSED' ? 'Compressed' : 'Normal'}</span>
                 <span className="px-2 py-0.5 rounded bg-surface-container-high text-on-surface-variant">{p.encrypted ? 'Encrypted' : 'Unencrypted'}</span>
                 {p.verification_enabled && <span className="px-2 py-0.5 rounded bg-surface-container-high text-on-surface-variant">Verified</span>}
-                {p.max_retries > 0 && <span className="px-2 py-0.5 rounded bg-surface-container-high text-on-surface-variant">↻ {p.max_retries} retries</span>}
+                {p.max_retries > 0 && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-surface-container-high text-on-surface-variant">
+                    <RotateCw size={11} />
+                    {p.max_retries} retries
+                  </span>
+                )}
               </div>
               <div className="flex items-center justify-end gap-1.5">
                 <button

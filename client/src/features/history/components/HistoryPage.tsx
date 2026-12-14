@@ -11,7 +11,7 @@ import ArchiveInspectorModal from './ArchiveInspectorModal'
 import Pagination from '@/components/Pagination'
 import { useRealtimeStore, mergeRunPatch } from '@/store/realtimeStore'
 import { formatBytes, formatDuration, formatRelative } from '@/utils/format'
-import { History, Download, FileSearch } from 'lucide-react'
+import { History, Download, FileSearch, RotateCw } from 'lucide-react'
 import SearchInput from '@/components/ui/SearchInput'
 import SortableTh from '@/components/ui/SortableTh'
 import { Page, PageHeader } from '@/components/Page'
@@ -227,8 +227,9 @@ const HistoryPage = () => {
                   <td className="py-3 px-4 font-medium">
                     {run.backup_job?.name ?? '—'}
                     {run.retry_attempt > 0 && (
-                      <span className="ml-1.5 px-1.5 py-0.5 rounded bg-surface-container-high text-on-surface-variant font-mono text-[10px]" title={run.retry_of_run_id ? `Retry of run ${run.retry_of_run_id.slice(0, 8)}` : 'Automatic retry'}>
-                        ↻{run.retry_attempt}
+                      <span className="ml-1.5 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-surface-container-high text-on-surface-variant font-mono text-[10px]" title={run.retry_of_run_id ? `Retry of run ${run.retry_of_run_id.slice(0, 8)}` : 'Automatic retry'}>
+                        <RotateCw size={10} />
+                        {run.retry_attempt}
                       </span>
                     )}
                   </td>

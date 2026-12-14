@@ -1,3 +1,4 @@
+import { AlertTriangle, CheckCircle2, XCircle } from 'lucide-react'
 import Modal from '@/components/ui/modal/Modal'
 import type { PreflightResult } from '@/types'
 
@@ -17,16 +18,14 @@ const PreflightModal = ({ result, onClose, onRunAnyway }: PreflightModalProps) =
               key={`${i}-${ch.name}`}
               className="flex items-start gap-3 p-2.5 rounded-lg bg-surface-container-low"
             >
-              <span
-                className={`mt-0.5 text-[13px] font-bold ${
-                  ch.status === 'OK'
-                    ? 'text-emerald-600'
-                    : ch.status === 'WARN'
-                    ? 'text-amber-500'
-                    : 'text-red-600'
-                }`}
-              >
-                {ch.status === 'OK' ? '✓' : ch.status === 'WARN' ? '⚠' : '✗'}
+              <span className="mt-0.5 shrink-0">
+                {ch.status === 'OK' ? (
+                  <CheckCircle2 size={16} className="text-success" />
+                ) : ch.status === 'WARN' ? (
+                  <AlertTriangle size={16} className="text-warning" />
+                ) : (
+                  <XCircle size={16} className="text-error" />
+                )}
               </span>
               <div>
                 <p className="text-[13px] font-medium text-on-surface">{ch.name}</p>
@@ -36,7 +35,7 @@ const PreflightModal = ({ result, onClose, onRunAnyway }: PreflightModalProps) =
           ))}
         </div>
         {result.overall === 'FAIL' ? (
-          <p className="text-[13px] text-red-600 font-medium">Fix the issues above before running this backup.</p>
+          <p className="text-[13px] text-error font-medium">Fix the issues above before running this backup.</p>
         ) : (
           <div className="flex gap-3 justify-end pt-2">
             <button
@@ -49,7 +48,7 @@ const PreflightModal = ({ result, onClose, onRunAnyway }: PreflightModalProps) =
             <button
               type="button"
               onClick={onRunAnyway}
-              className="px-4 py-2 rounded-lg bg-amber-500 text-on-primary text-[13px] font-medium hover:bg-amber-600"
+              className="px-4 py-2 rounded-lg bg-warning text-on-warning text-[13px] font-medium hover:opacity-90"
             >
               Run anyway
             </button>
