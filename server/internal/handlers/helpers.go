@@ -1,11 +1,56 @@
 package handlers
 
 import (
+	"net/http"
 	"strings"
 
 	"github.com/backup-saas/server/internal/models"
 	"github.com/backup-saas/server/internal/realtime"
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
+
+// parseUUIDParam parses a URL path parameter as a UUID and writes a 400 JSON
+// error on failure so handlers don't duplicate boilerplate parsing.
+func parseUUIDParam(c *gin.Context, param string) (uuid.UUID, bool) {
+	id, err := uuid.Parse(c.Param(param))
+	if err != nil {
+		msg := "invalid " + param
+		c.JSON(http.StatusBadRequest, gin.H{"error": msg})
+		return uuid.Nil, false
+	}
+	return id, true
+}
+
+// mustOrgID extracts the organization UUID placed on the context by OrgContext.
+func mustOrgID(c *gin.Context) uuid.UUID {
+	return c.MustGet("org_id").(uuid.UUID)
+}
+
+// loadOrgRecord fetches a single org-scoped record by ID and responds with 404
+// if it does not exist in the caller's organization.
+func loadOrgRecord[T any](db *gorm.DB, c *gin.Context, id, orgID uuid.UUID) (*T, bool) {
+	var rec T
+	if err := db.Where("id = ? AND organization_id = ?", id, orgID).First(&rec).Error; err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
+		return nil, false
+	}
+	return &rec, true
+}
+
+// writeAuditLog records an audit trail entry for the current request user.
+func writeAuditLog(db *gorm.DB, c *gin.Context, orgID uuid.UUID, action, resource, resourceID string) {
+	userID, _ := uuid.Parse(c.GetString("user_id"))
+	db.Create(&models.AuditLog{
+		OrganizationID: orgID,
+		UserID:         userID,
+		Action:         action,
+		Resource:       resource,
+		ResourceID:     resourceID,
+		IPAddress:      c.ClientIP(),
+	})
+}
 
 // escapeLike escapes the LIKE wildcards in free-text search input so users
 // can't (accidentally or deliberately) widen a match with % or _.

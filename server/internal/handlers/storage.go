@@ -117,10 +117,9 @@ func (h *StorageHandler) Create(c *gin.Context) {
 }
 
 func (h *StorageHandler) Delete(c *gin.Context) {
-	orgID := c.MustGet("org_id").(uuid.UUID)
-	id, err := uuid.Parse(c.Param("id"))
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid id"})
+	orgID := mustOrgID(c)
+	id, ok := parseUUIDParam(c, "id")
+	if !ok {
 		return
 	}
 	h.db.Where("id = ? AND organization_id = ?", id, orgID).Delete(&models.StorageTarget{})
@@ -136,15 +135,13 @@ func (h *StorageHandler) Delete(c *gin.Context) {
 // machines); S3 round-trips run from the server's network vantage point,
 // which may differ from an agent's.
 func (h *StorageHandler) TestConnection(c *gin.Context) {
-	orgID := c.MustGet("org_id").(uuid.UUID)
-	id, err := uuid.Parse(c.Param("id"))
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid id"})
+	orgID := mustOrgID(c)
+	id, ok := parseUUIDParam(c, "id")
+	if !ok {
 		return
 	}
-	var target models.StorageTarget
-	if err := h.db.Where("id = ? AND organization_id = ?", id, orgID).First(&target).Error; err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "storage target not found"})
+	target, ok := loadOrgRecord[models.StorageTarget](h.db, c, id, orgID)
+	if !ok {
 		return
 	}
 	if target.Type != models.StorageS3 {

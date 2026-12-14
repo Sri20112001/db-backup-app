@@ -63,10 +63,9 @@ func (h *AlertHandler) List(c *gin.Context) {
 }
 
 func (h *AlertHandler) MarkRead(c *gin.Context) {
-	orgID := c.MustGet("org_id").(uuid.UUID)
-	id, err := uuid.Parse(c.Param("id"))
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid id"})
+	orgID := mustOrgID(c)
+	id, ok := parseUUIDParam(c, "id")
+	if !ok {
 		return
 	}
 	res := h.db.Model(&models.Alert{}).
@@ -116,11 +115,10 @@ func (h *AlertHandler) transition(
 	c *gin.Context,
 	update func(db *gorm.DB, id, orgID, userID uuid.UUID) *gorm.DB,
 ) {
-	orgID := c.MustGet("org_id").(uuid.UUID)
+	orgID := mustOrgID(c)
 	userID := uuid.MustParse(c.GetString("user_id"))
-	id, err := uuid.Parse(c.Param("id"))
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid id"})
+	id, ok := parseUUIDParam(c, "id")
+	if !ok {
 		return
 	}
 	res := update(h.db, id, orgID, userID)
@@ -145,7 +143,7 @@ func (h *AlertHandler) transition(
 // MarkAllRead flags every unread alert in the organization as read.
 // Returns the number of rows changed so clients can confirm the sweep.
 func (h *AlertHandler) MarkAllRead(c *gin.Context) {
-	orgID := c.MustGet("org_id").(uuid.UUID)
+	orgID := mustOrgID(c)
 	res := h.db.Model(&models.Alert{}).
 		Where("organization_id = ? AND read = ?", orgID, false).
 		Update("read", true)
