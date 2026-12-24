@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -172,9 +173,13 @@ func TestRequireAdminMessage(t *testing.T) {
 	// Non-elevated: the message must tell the user exactly what to do and
 	// must not contain anything sensitive (no paths with usernames, no tokens).
 	msg := err.Error()
-	for _, want := range []string{"dministrator"} {
+	wants := []string{"root privileges", "sudo"}
+	if runtime.GOOS == "windows" {
+		wants = []string{"administrator rights", "Run as administrator"}
+	}
+	for _, want := range wants {
 		if !strings.Contains(msg, want) {
-			t.Errorf("message must mention administrator rights, got: %q", msg)
+			t.Errorf("message must mention %q, got: %q", want, msg)
 		}
 	}
 	if strings.Contains(msg, os.Getenv("USERNAME")) && os.Getenv("USERNAME") != "" {
