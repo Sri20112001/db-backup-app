@@ -103,6 +103,12 @@ The agent must never connect as the PostgreSQL superuser.
   SQL as a superuser on that database, replacing `db_backup` with the real
   database name, then set `AGENT_PG_USER=vaultguard_backup` /
   `AGENT_PG_PASSWORD=…` in `agent.env`.
+- **Databases that use row-level security:** `pg_read_all_data` does not
+  bypass row-level security, so `pg_dump` stops with "query would be affected
+  by row-level security policy". Run this as a superuser as well:
+  ```sql
+  ALTER ROLE vaultguard_backup BYPASSRLS;
+  ```
 - Restores may need elevated rights on the *target* database (CREATE, or a
   restore-specific role) — grant those per-restore, then revoke.
 
