@@ -97,6 +97,25 @@ func GunzipFile(src, dst string) error {
 	return err
 }
 
+// isGzipFile sniffs the gzip magic bytes (1f 8b). Stored artifacts, S3
+// downloads (.tmp) and decrypted copies (.dec) don't keep a .gz name, so
+// the file name can't tell whether a payload is compressed.
+func isGzipFile(path string) (bool, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	magic := make([]byte, 2)
+	if _, err := io.ReadFull(f, magic); err != nil {
+		if err == io.EOF || err == io.ErrUnexpectedEOF {
+			return false, nil // too short to be gzip
+		}
+		return false, err
+	}
+	return magic[0] == 0x1f && magic[1] == 0x8b, nil
+}
+
 // PrecheckPostgres fails when the database holds no user tables — dumping
 // an empty schema would record a successful backup of nothing.
 func PrecheckPostgres(pg PgConfig, dbName string) error {
@@ -234,7 +253,11 @@ func RestorePostgres(pg PgConfig, targetDB, dumpPath string) error {
 
 	// Gunzip first when the stored dump is compressed.
 	sqlPath := dumpPath
-	if strings.HasSuffix(dumpPath, ".gz") {
+	compressed, err := isGzipFile(dumpPath)
+	if err != nil {
+		return fmt.Errorf("read dump: %w", err)
+	}
+	if compressed {
 		tmp, err := os.CreateTemp("", "vg-pgrestore-*.sql")
 		if err != nil {
 			return fmt.Errorf("create temp sql file: %w", err)

@@ -97,7 +97,11 @@ func (r *Runner) failRestore(id, msg string, err error) {
 // callers should surface that caveat, not fail on it.
 func (r *Runner) restoreMongoExport(ctx context.Context, mongoURI, target, archivePath, format string) error {
 	sqlPath := archivePath
-	if strings.HasSuffix(archivePath, ".gz") {
+	compressed, err := isGzipFile(archivePath)
+	if err != nil {
+		return fmt.Errorf("read export: %w", err)
+	}
+	if compressed {
 		tmp, err := os.CreateTemp("", "vg-mongoimport-*.tmp")
 		if err != nil {
 			return fmt.Errorf("create temp file: %w", err)
@@ -155,7 +159,7 @@ func (r *Runner) executeRestore(ctx context.Context, rs *Restore) {
 			return
 		}
 		decPath := archiveSrc + ".dec"
-		if err := DecryptFile(key, rs.StoragePath, decPath); err != nil {
+		if err := DecryptFile(key, archiveSrc, decPath); err != nil {
 			r.failRestore(rs.ID, "decrypt failed", err)
 			return
 		}
