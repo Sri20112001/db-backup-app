@@ -233,10 +233,17 @@ func (h *NotificationSettingsHandler) UpdateMyPrefs(c *gin.Context) {
 	}
 	prefs.UpdatedAt = time.Now()
 
-	if err := h.db.Clauses(clause.OnConflict{
+	// Written as a map because creating from the struct replaces false with the
+	// column default (true), so opting out of email would never be saved.
+	if err := h.db.Model(&models.UserNotificationPrefs{}).Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "user_id"}},
-		UpdateAll: true,
-	}).Create(&prefs).Error; err != nil {
+		DoUpdates: clause.AssignmentColumns([]string{"email_enabled", "min_severity", "updated_at"}),
+	}).Create(map[string]interface{}{
+		"user_id":       prefs.UserID,
+		"email_enabled": prefs.EmailEnabled,
+		"min_severity":  prefs.MinSeverity,
+		"updated_at":    prefs.UpdatedAt,
+	}).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to save preferences"})
 		return
 	}
