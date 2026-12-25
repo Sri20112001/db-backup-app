@@ -14,7 +14,7 @@ import (
 )
 
 // Version is reported to the server on registration.
-const Version = "0.4.0"
+const Version = "0.5.0"
 
 // PgConfig holds PostgreSQL connection parameters for pg_dump/pg_restore.
 // Credentials live only in the agent environment — they are never sent to

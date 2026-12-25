@@ -27,7 +27,7 @@ func TestHeartbeatSendsVersion(t *testing.T) {
 
 	c := NewClient(srv.URL, "tok-123")
 	c.SetAgentID("agent-123")
-	if err := c.Heartbeat(); err != nil {
+	if err := c.Heartbeat(""); err != nil {
 		t.Fatalf("heartbeat: %v", err)
 	}
 	if gotBody["agent_version"] != Version {
@@ -46,7 +46,7 @@ func TestHeartbeatSurfacesRejection(t *testing.T) {
 	defer srv.Close()
 
 	c := NewClient(srv.URL, "dead-token")
-	if err := c.Heartbeat(); err == nil {
+	if err := c.Heartbeat(""); err == nil {
 		t.Error("revoked credential must surface an error (runner stops on it)")
 	}
 }

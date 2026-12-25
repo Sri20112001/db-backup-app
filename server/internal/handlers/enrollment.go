@@ -250,11 +250,14 @@ func (h *EnrollmentHandler) Enroll(c *gin.Context) {
 // Heartbeat is the explicit liveness signal (agent-token auth). It updates
 // last_seen_at and the reported agent version; ONLINE/OFFLINE is derived
 // from recency, never set blindly. Empty/missing body is accepted (legacy
-// agents post no payload).
+// agents post no payload). active_run_id names the backup the agent is working
+// on right now; it keeps that run from being treated as abandoned during
+// silent stages (a long dump or upload).
 func (h *EnrollmentHandler) Heartbeat(c *gin.Context) {
 	agent := c.MustGet("agent").(*models.Agent)
 	var req struct {
 		AgentVersion string `json:"agent_version"`
+		ActiveRunID  string `json:"active_run_id"`
 	}
 	_ = c.ShouldBindJSON(&req) // optional payload; ignore bind errors
 	now := time.Now()
@@ -266,6 +269,12 @@ func (h *EnrollmentHandler) Heartbeat(c *gin.Context) {
 		updates["version"] = v
 	}
 	h.db.Model(agent).Updates(updates)
+	if runID, err := uuid.Parse(req.ActiveRunID); err == nil {
+		h.db.Model(&models.BackupRun{}).
+			Where("id = ? AND agent_id = ? AND status IN ?", runID, agent.ID,
+				[]models.BackupRunStatus{models.RunRunning, models.RunUploading, models.RunVerifying}).
+			Update("updated_at", now)
+	}
 	c.JSON(http.StatusOK, gin.H{"status": "ok", "server_time": now})
 }
 

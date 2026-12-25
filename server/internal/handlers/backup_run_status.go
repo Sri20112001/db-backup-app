@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"net/http"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -68,7 +67,7 @@ func (h *BackupRunHandler) UpdateStatus(c *gin.Context) {
 					"bytes_uploaded":   req.BytesUploaded,
 				})
 				publishRun(run, req.Status, req.BytesRead, req.BytesCompressed, req.BytesUploaded, run.Checksum, run.ErrorMessage, run.StoragePath)
-				c.JSON(http.StatusOK, gin.H{"updated": true})
+				c.JSON(http.StatusOK, gin.H{"updated": true, "cancel_requested": run.CancelRequested})
 				return
 			default:
 				// Terminal same-status reports (e.g. retried COMPLETED report)
@@ -85,9 +84,7 @@ func (h *BackupRunHandler) UpdateStatus(c *gin.Context) {
 	if req.StoragePath != "" {
 		var target models.StorageTarget
 		if err := h.db.Where("id = ?", run.StorageTargetID).First(&target).Error; err == nil && target.Path != "" {
-			clean := filepath.Clean(req.StoragePath)
-			base := filepath.Clean(target.Path)
-			if !strings.HasPrefix(clean, base+string(filepath.Separator)) && clean != base {
+			if !pathWithin(target.Path, req.StoragePath) {
 				c.JSON(http.StatusBadRequest, gin.H{"error": "storage_path is outside the configured storage target directory"})
 				return
 			}

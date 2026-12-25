@@ -23,7 +23,7 @@ const (
 type BackupRun struct {
 	Base
 	OrganizationID  uuid.UUID       `gorm:"type:uuid;not null;index" json:"organization_id"`
-	BackupJobID     uuid.UUID       `gorm:"type:uuid;not null;index" json:"backup_job_id"`
+	BackupJobID     uuid.UUID       `gorm:"type:uuid;not null;index;uniqueIndex:idx_backup_runs_job_scheduled,priority:1" json:"backup_job_id"`
 	AgentID         uuid.UUID       `gorm:"type:uuid;not null;index" json:"agent_id"`
 	StorageTargetID uuid.UUID       `gorm:"type:uuid;not null" json:"storage_target_id"`
 	Status          BackupRunStatus `gorm:"not null;default:'PENDING'" json:"status"`
@@ -31,7 +31,9 @@ type BackupRun struct {
 	// inserts carry it (UNIQUE with backup_job_id, so two racing schedulers
 	// — or a restart replay — can never double-fire the same boundary);
 	// ad-hoc RunNow runs leave it NULL (NULLs never collide).
-	ScheduledFor    *time.Time      `json:"scheduled_for,omitempty"`
+	// The index tag matters for SQLite, whose schema comes from this struct;
+	// on PostgreSQL migration 000002 creates the same index.
+	ScheduledFor    *time.Time      `gorm:"uniqueIndex:idx_backup_runs_job_scheduled,priority:2" json:"scheduled_for,omitempty"`
 	// CancelRequested is set by Cancel; the agent honors it at stage
 	// boundaries and reports CANCELLED itself. PENDING runs flip to
 	// CANCELLED immediately since no agent owns them yet.
