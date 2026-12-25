@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { jobApi, runApi } from '@/services/api'
 import { useAuthStore } from '@/store/authStore'
 import { useUIStore } from '@/store/uiStore'
 import { usePermissions } from '@/hooks/usePermissions'
-import type { BackupJob, BackupRun, BackupRunStatus } from '@/types'
+import { useOptimisticQuery } from '@/hooks/useOptimisticQuery'
+import type { BackupRunStatus } from '@/types'
 import SortableTh from '@/components/ui/SortableTh'
 import type { SortDir } from '@/hooks/useSort'
 import StatusBadge from '@/components/StatusBadge'
@@ -19,6 +20,9 @@ import { ArrowRight, ChevronRight, Play, Loader2 } from 'lucide-react'
 import normalizeWindowsPath from '@/utils/normalizeWindowsPath'
 import Action3DButton from '@/components/ui/Action3DButton'
 import { Page } from '@/components/Page'
+import { STARTING_RUN_ID, withStartedRun, withStartingRun, type JobDetail } from '../utils/jobDetail'
+
+const EMPTY_DETAIL: JobDetail = { job: null, runs: [], total: 0 }
 
 const JobDetailPage = () => {
   const { id } = useParams<{ id: string }>()
@@ -26,12 +30,9 @@ const JobDetailPage = () => {
   const { addToast, openRunDetail, runDetailId } = useUIStore()
   const navigate = useNavigate()
   const { canOperate, canAdmin } = usePermissions()
-  const [job, setJob] = useState<BackupJob | null>(null)
-  const [runs, setRuns] = useState<BackupRun[]>([])
-  const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
-  const [isLoading, setIsLoading] = useState(true)
   const [showDelete, setShowDelete] = useState(false)
+  const [isDeleting, setIsDeleting] = useState(false)
   const [showEdit, setShowEdit] = useState(false)
   const [runStatusFilter, setRunStatusFilter] = useState<BackupRunStatus | ''>('')
   const [sortKey, setSortKey] = useState<RunSortKey>('started')
@@ -46,26 +47,27 @@ const JobDetailPage = () => {
   }
   const lastRunEvent = useRealtimeStore((s) => s.lastRunEvent)
 
-  // Wrapped so the fetch effect can depend on it; identity changes when any
-  // query input changes.
-  const loadData = useCallback(() => {
-    if (!currentOrg || !id) return
-    setIsLoading(true)
-    Promise.all([
-      jobApi.get(currentOrg.id, id),
-      runApi.list(currentOrg.id, {
-        job_id: id,
-        status: runStatusFilter || undefined,
-        sort: sortKey,
-        order: sortDir,
-        page,
-        limit,
-      }),
-    ])
-      .then(([j, r]) => { setJob(j); setRuns(r.data); setTotal(r.total) })
-      .catch(() => addToast('error', 'Failed to load job'))
-      .finally(() => setIsLoading(false))
-  }, [currentOrg, id, page, runStatusFilter, sortKey, sortDir, addToast])
+  const fetchDetail = useMemo(() => {
+    if (!currentOrg || !id) return null
+    return async (): Promise<JobDetail> => {
+      const [job, runs] = await Promise.all([
+        jobApi.get(currentOrg.id, id),
+        runApi.list(currentOrg.id, {
+          job_id: id,
+          status: runStatusFilter || undefined,
+          sort: sortKey,
+          order: sortDir,
+          page,
+          limit,
+        }),
+      ])
+      return { job, runs: runs.data, total: runs.total }
+    }
+  }, [currentOrg, id, page, runStatusFilter, sortKey, sortDir])
+
+  const onLoadError = useCallback(() => addToast('error', 'Failed to load job'), [addToast])
+  const { value, isLoading, reload: loadData, patchBase, mutate } = useOptimisticQuery(EMPTY_DETAIL, fetchDetail, onLoadError)
+  const { job, runs, total } = value
 
   // Live patches for this job's runs; unseen runs trigger a refetch.
   const runsRef = useRef(runs)
@@ -77,38 +79,51 @@ const JobDetailPage = () => {
       if (page === 1) loadData()
       return
     }
-    setRuns((prev) => mergeRunPatch(prev, lastRunEvent))
+    patchBase((d) => ({ ...d, runs: mergeRunPatch(d.runs, lastRunEvent) }))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lastRunEvent])
 
-  useEffect(() => { loadData() }, [loadData])
-
   const handleRunNow = async () => {
     if (!currentOrg || !job) return
+    // Only the newest-first, unfiltered first page is where a new run belongs.
+    const showsNewRun = page === 1 && !runStatusFilter && sortKey === 'started' && sortDir === 'desc'
+    const knownIds = new Set(runs.map((r) => r.id))
     try {
-      await jobApi.runNow(currentOrg.id, job.id)
+      await mutate({
+        keys: [job.id],
+        patch: (d) => (showsNewRun ? withStartingRun(d, knownIds) : d),
+        request: () => jobApi.runNow(currentOrg.id, job.id),
+        commit: (d, run) => (showsNewRun ? withStartedRun(d, run) : d),
+      })
       addToast('success', `${job.name} started`)
-      loadData()
     } catch (err: unknown) { addToast('error', err instanceof Error ? err.message : 'Failed to start backup') }
   }
 
   const handleToggle = async () => {
     if (!currentOrg || !job) return
+    const enabled = !job.enabled
     try {
-      if (job.enabled) await jobApi.disable(currentOrg.id, job.id)
-      else await jobApi.enable(currentOrg.id, job.id)
-      addToast('success', `Job ${job.enabled ? 'disabled' : 'enabled'}`)
-      loadData()
+      await mutate({
+        keys: [job.id],
+        patch: (d) => (d.job ? { ...d, job: { ...d.job, enabled } } : d),
+        request: () => (enabled ? jobApi.enable : jobApi.disable)(currentOrg.id, job.id),
+      })
+      addToast('success', `Job ${enabled ? 'enabled' : 'disabled'}`)
     } catch (err: unknown) { addToast('error', err instanceof Error ? err.message : 'Failed to update job') }
   }
 
   const handleDelete = async () => {
     if (!currentOrg || !job) return
+    setShowDelete(false)
+    setIsDeleting(true)
     try {
       await jobApi.delete(currentOrg.id, job.id)
       addToast('success', 'Job deleted')
       navigate('/jobs')
-    } catch (err: unknown) { addToast('error', err instanceof Error ? err.message : 'Failed to delete job') }
+    } catch (err: unknown) {
+      setIsDeleting(false)
+      addToast('error', err instanceof Error ? err.message : 'Failed to delete job')
+    }
   }
 
   const totalPages = Math.ceil(total / limit)
@@ -183,9 +198,10 @@ const JobDetailPage = () => {
             <button
               type="button"
               onClick={() => setShowDelete(true)}
-              className="px-3 h-9 rounded-lg bg-surface-container-lowest border border-error text-error text-[13px] font-medium hover:bg-error-container transition-colors"
+              disabled={isDeleting}
+              className="px-3 h-9 rounded-lg bg-surface-container-lowest border border-error text-error text-[13px] font-medium hover:bg-error-container transition-colors disabled:opacity-50"
             >
-              Delete
+              {isDeleting ? 'Deleting…' : 'Delete'}
             </button>
           )}
         </div>
@@ -234,7 +250,7 @@ const JobDetailPage = () => {
                   ) : runs.map((run) => (
                     <tr
                       key={run.id}
-                      onClick={() => openRunDetail(run.id)}
+                      onClick={() => run.id !== STARTING_RUN_ID && openRunDetail(run.id)}
                       className={`hover:bg-surface-container-low/50 transition-colors cursor-pointer ${run.status === 'FAILED' ? 'bg-error-container/10' : ''}`}
                     >
                       <td className="py-3 px-4"><StatusBadge status={run.status} size="sm" /></td>

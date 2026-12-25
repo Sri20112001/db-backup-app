@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { connectionsApi, agentApi } from '@/services/api'
 import { useAuthStore } from '@/store/authStore'
 import { useUIStore } from '@/store/uiStore'
 import { usePermissions } from '@/hooks/usePermissions'
+import { useOptimisticQuery } from '@/hooks/useOptimisticQuery'
 import type { Agent, ConnectionType, DatabaseConnection } from '@/types'
 import EmptyState from '@/components/EmptyState'
 import ConfirmDialog from '@/components/ConfirmDialog'
@@ -44,19 +45,18 @@ const SORT_PARAMS: Record<string, { sort: string; order: 'asc' | 'desc' }> = {
   'status': { sort: 'status', order: 'asc' },
 }
 
+const EMPTY_LIST: { connections: DatabaseConnection[]; total: number } = { connections: [], total: 0 }
+
 const ConnectionsPage = () => {
   const { currentOrg } = useAuthStore()
   const { addToast } = useUIStore()
   const { canOperate, canAdmin } = usePermissions()
   const navigate = useNavigate()
-  const [connections, setConnections] = useState<DatabaseConnection[]>([])
   const [agents, setAgents] = useState<Agent[]>([])
   const [search, setSearch] = useState('')
   const [typeFilter, setTypeFilter] = useState<ConnectionType | ''>('')
   const [sort, setSort] = useState('name-asc')
   const [page, setPage] = useState(1)
-  const [total, setTotal] = useState(0)
-  const [isLoading, setIsLoading] = useState(true)
   const [showModal, setShowModal] = useState(false)
   const [editing, setEditing] = useState<DatabaseConnection | null>(null)
   const [deleteId, setDeleteId] = useState<string | null>(null)
@@ -65,23 +65,25 @@ const ConnectionsPage = () => {
 
   const debouncedSearch = useDebouncedValue(search, 300)
 
-  // Reloads the current page of connections using the active filters.
-  const load = () => {
-    if (!currentOrg) return
-    setIsLoading(true)
+  const fetchConnections = useMemo(() => {
+    if (!currentOrg) return null
     const sortParams = SORT_PARAMS[sort] ?? SORT_PARAMS['name-asc']
-    connectionsApi.list(currentOrg.id, {
-      page,
-      limit: PER_PAGE,
-      search: debouncedSearch || undefined,
-      type: typeFilter || undefined,
-      sort: sortParams.sort,
-      order: sortParams.order,
-    })
-      .then((res) => { setConnections(res.data); setTotal(res.total) })
-      .catch(() => addToast('error', 'Failed to load connections'))
-      .finally(() => setIsLoading(false))
-  }
+    return async () => {
+      const res = await connectionsApi.list(currentOrg.id, {
+        page,
+        limit: PER_PAGE,
+        search: debouncedSearch || undefined,
+        type: typeFilter || undefined,
+        sort: sortParams.sort,
+        order: sortParams.order,
+      })
+      return { connections: res.data, total: res.total }
+    }
+  }, [currentOrg, page, debouncedSearch, typeFilter, sort])
+
+  const onLoadError = useCallback(() => addToast('error', 'Failed to load connections'), [addToast])
+  const { value, isLoading, reload: load, mutate } = useOptimisticQuery(EMPTY_LIST, fetchConnections, onLoadError)
+  const { connections, total } = value
 
   // The agent roster feeds the create/edit modal; loaded once per org.
   const loadAgents = () => {
@@ -91,8 +93,6 @@ const ConnectionsPage = () => {
       .catch(() => { /* the modal still works without the roster */ })
   }
 
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { load() }, [currentOrg, page, debouncedSearch, typeFilter, sort])
   useEffect(() => { setPage(1) }, [debouncedSearch, typeFilter, sort])
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { loadAgents() }, [currentOrg])
@@ -131,11 +131,17 @@ const ConnectionsPage = () => {
 
   const handleDelete = async () => {
     if (!currentOrg || !deleteId) return
+    setDeleteId(null)
     try {
-      await connectionsApi.delete(currentOrg.id, deleteId)
+      await mutate({
+        keys: [deleteId],
+        patch: (l) => {
+          const rest = l.connections.filter((c) => c.id !== deleteId)
+          return { connections: rest, total: l.total - (l.connections.length - rest.length) }
+        },
+        request: () => connectionsApi.delete(currentOrg.id, deleteId),
+      })
       addToast('success', 'Connection deleted')
-      setDeleteId(null)
-      load()
     } catch (e) {
       addToast('error', e instanceof Error ? e.message : 'Delete failed (it may be used by a job)')
     }

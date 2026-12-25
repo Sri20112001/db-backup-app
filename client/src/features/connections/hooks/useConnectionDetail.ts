@@ -27,9 +27,10 @@ export function useConnectionDetail(id: string) {
   const [loadingTables, setLoadingTables] = useState<string | null>(null)
   const [tablesError, setTablesError] = useState<string | null>(null)
 
-  const load = useCallback(() => {
+  // A background load keeps the page on screen, e.g. after saving an edit.
+  const load = useCallback((background = false) => {
     if (!currentOrg || !id) return
-    setIsLoading(true)
+    if (!background) setIsLoading(true)
     setLoadError(null)
     Promise.all([
       connectionsApi.get(currentOrg.id, id),

@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { agentApi, connectionsApi, restoreApi, runApi } from '@/services/api'
 import { useAuthStore } from '@/store/authStore'
 import { useUIStore } from '@/store/uiStore'
 import { useDebouncedValue } from '@/hooks/useDebouncedValue'
+import { useOptimisticQuery } from '@/hooks/useOptimisticQuery'
 import { useRealtimeStore } from '@/store/realtimeStore'
 import type { Agent, BackupRun, DatabaseConnection, RestoreJob, RestoreStatus } from '@/types'
 
@@ -22,17 +23,16 @@ const INITIAL_FORM: RestoreFormState = {
   target_database: '',
 }
 
+const EMPTY_LIST: { restores: RestoreJob[]; total: number } = { restores: [], total: 0 }
+
 export function useRestores() {
   const { currentOrg } = useAuthStore()
   const { addToast } = useUIStore()
 
-  const [restores, setRestores] = useState<RestoreJob[]>([])
-  const [isLoading, setIsLoading] = useState(true)
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<RestoreStatus | ''>('')
   const [sort, setSort] = useState('newest')
   const [page, setPage] = useState(1)
-  const [total, setTotal] = useState(0)
 
   const [showWizard, setShowWizard] = useState(false)
   const [wizardStep, setWizardStep] = useState(0)
@@ -46,11 +46,10 @@ export function useRestores() {
   const restoresSeq = useRealtimeStore((s) => s.entitySeq.restores)
   const lastRunEvent = useRealtimeStore((s) => s.lastRunEvent)
 
-  const loadRestores = useCallback(() => {
-    if (!currentOrg) return
-    setIsLoading(true)
-    restoreApi
-      .list(currentOrg.id, {
+  const fetchRestores = useMemo(() => {
+    if (!currentOrg) return null
+    return async () => {
+      const res = await restoreApi.list(currentOrg.id, {
         page,
         limit: RESTORE_PER_PAGE,
         search: debouncedSearch || undefined,
@@ -58,17 +57,13 @@ export function useRestores() {
         sort: 'created',
         order: sort === 'oldest' ? 'asc' : 'desc',
       })
-      .then((res) => {
-        setRestores(res.data)
-        setTotal(res.total)
-      })
-      .catch(() => addToast('error', 'Failed to load restores'))
-      .finally(() => setIsLoading(false))
-  }, [currentOrg, page, debouncedSearch, statusFilter, sort, addToast])
+      return { restores: res.data, total: res.total }
+    }
+  }, [currentOrg, page, debouncedSearch, statusFilter, sort])
 
-  useEffect(() => {
-    loadRestores()
-  }, [loadRestores])
+  const onLoadError = useCallback(() => addToast('error', 'Failed to load restores'), [addToast])
+  const { value, isLoading, reload: loadRestores } = useOptimisticQuery(EMPTY_LIST, fetchRestores, onLoadError)
+  const { restores, total } = value
 
   useEffect(() => {
     setPage(1)

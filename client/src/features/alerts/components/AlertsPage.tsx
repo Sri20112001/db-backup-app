@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { alertApi } from '@/services/api'
 import { useAuthStore } from '@/store/authStore'
 import { useUIStore } from '@/store/uiStore'
@@ -13,18 +13,20 @@ import {
 import SearchInput from '@/components/ui/SearchInput'
 import { Page, PageHeader } from '@/components/Page'
 import { useDebouncedValue } from '@/hooks/useDebouncedValue'
+import { useOptimisticQuery } from '@/hooks/useOptimisticQuery'
 import { exportToCsv } from '@/utils/exportCsv'
 import {
   TYPE_FILTERS, STATUS_TABS, SEVERITY_FILTERS, GROUP_ORDER
 } from './alertConstants'
+import { acknowledge, markRead, resolve, updateAlerts, type AlertList } from '../utils/alertList'
 import AlertCard from './AlertCard'
 import AlertBatchBar from './AlertBatchBar'
+
+const EMPTY_LIST: AlertList = { alerts: [], total: 0, unreadOnly: false, status: '' }
 
 const AlertsPage = () => {
   const { currentOrg } = useAuthStore()
   const { addToast } = useUIStore()
-  const [alerts, setAlerts] = useState<Alert[]>([])
-  const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
   const [unreadOnly, setUnreadOnly] = useState(false)
   const [typeFilter, setTypeFilter] = useState<AlertType | ''>('')
@@ -32,32 +34,31 @@ const AlertsPage = () => {
   const [severityFilter, setSeverityFilter] = useState<AlertSeverity | ''>('')
   const [search, setSearch] = useState('')
   const [oldestFirst, setOldestFirst] = useState(false)
-  const [isLoading, setIsLoading] = useState(true)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
-  const [isBatchProcessing, setIsBatchProcessing] = useState(false)
   const limit = 50
   const alertTick = useRealtimeStore((s) => s.alertTick)
   const debouncedSearch = useDebouncedValue(search)
 
-  const loadAlerts = useCallback(() => {
-    if (!currentOrg) return
-    setIsLoading(true)
-    alertApi.list(currentOrg.id, {
-      unread: unreadOnly || undefined,
-      search: debouncedSearch || undefined,
-      type: typeFilter || undefined,
-      status: statusFilter || undefined,
-      severity: severityFilter || undefined,
-      order: oldestFirst ? 'asc' : 'desc',
-      page,
-      limit,
-    })
-      .then((res) => { setAlerts(res.data); setTotal(res.total) })
-      .catch(() => addToast('error', 'Failed to load alerts'))
-      .finally(() => setIsLoading(false))
-  }, [currentOrg, unreadOnly, page, debouncedSearch, oldestFirst, typeFilter, statusFilter, severityFilter, limit, addToast])
+  const fetchAlerts = useMemo(() => {
+    if (!currentOrg) return null
+    return async (): Promise<AlertList> => {
+      const res = await alertApi.list(currentOrg.id, {
+        unread: unreadOnly || undefined,
+        search: debouncedSearch || undefined,
+        type: typeFilter || undefined,
+        status: statusFilter || undefined,
+        severity: severityFilter || undefined,
+        order: oldestFirst ? 'asc' : 'desc',
+        page,
+        limit,
+      })
+      return { alerts: res.data, total: res.total, unreadOnly, status: statusFilter }
+    }
+  }, [currentOrg, unreadOnly, page, debouncedSearch, oldestFirst, typeFilter, statusFilter, severityFilter, limit])
 
-  useEffect(() => { loadAlerts() }, [loadAlerts])
+  const onLoadError = useCallback(() => addToast('error', 'Failed to load alerts'), [addToast])
+  const { value, isLoading, reload: loadAlerts, mutate } = useOptimisticQuery(EMPTY_LIST, fetchAlerts, onLoadError)
+  const { alerts, total } = value
 
   useEffect(() => {
     if (alertTick === 0) return
@@ -69,8 +70,11 @@ const AlertsPage = () => {
   const handleMarkRead = async (id: string) => {
     if (!currentOrg) return
     try {
-      await alertApi.markRead(currentOrg.id, id)
-      setAlerts((prev) => prev.map((a) => a.id === id ? { ...a, read: true } : a))
+      await mutate({
+        keys: [id],
+        patch: (l) => updateAlerts(l, markRead, [id]),
+        request: () => alertApi.markRead(currentOrg.id, id),
+      })
       notifyAlertsChanged()
     } catch { addToast('error', 'Failed to mark as read') }
   }
@@ -78,8 +82,11 @@ const AlertsPage = () => {
   const handleMarkAllRead = async () => {
     if (!currentOrg) return
     try {
-      const res = await alertApi.markAllRead(currentOrg.id)
-      setAlerts((prev) => prev.map((a) => ({ ...a, read: true })))
+      const res = await mutate({
+        keys: [],
+        patch: (l) => updateAlerts(l, markRead),
+        request: () => alertApi.markAllRead(currentOrg.id),
+      })
       notifyAlertsChanged()
       addToast('success', res.count === 1 ? '1 alert marked as read' : `${res.count} alerts marked as read`)
     } catch { addToast('error', 'Failed to mark alerts as read') }
@@ -88,8 +95,12 @@ const AlertsPage = () => {
   const handleAck = async (id: string) => {
     if (!currentOrg) return
     try {
-      const updated = await alertApi.ack(currentOrg.id, id)
-      setAlerts((prev) => prev.map((a) => a.id === id ? updated : a))
+      await mutate({
+        keys: [id],
+        patch: (l) => updateAlerts(l, acknowledge, [id]),
+        request: () => alertApi.ack(currentOrg.id, id),
+        commit: (l, updated) => updateAlerts(l, () => updated, [id]),
+      })
       notifyAlertsChanged()
       addToast('success', 'Alert acknowledged')
     } catch { addToast('error', 'Failed to acknowledge alert') }
@@ -98,8 +109,12 @@ const AlertsPage = () => {
   const handleResolve = async (id: string) => {
     if (!currentOrg) return
     try {
-      const updated = await alertApi.resolve(currentOrg.id, id)
-      setAlerts((prev) => prev.map((a) => a.id === id ? updated : a))
+      await mutate({
+        keys: [id],
+        patch: (l) => updateAlerts(l, resolve, [id]),
+        request: () => alertApi.resolve(currentOrg.id, id),
+        commit: (l, updated) => updateAlerts(l, () => updated, [id]),
+      })
       notifyAlertsChanged()
       addToast('success', 'Alert resolved')
     } catch { addToast('error', 'Failed to resolve alert') }
@@ -119,28 +134,36 @@ const AlertsPage = () => {
     }
   }
 
-  // Runs one action over the selection. Alerts that failed stay selected so
-  // the user can see which ones and retry.
-  const runBatch = async (action: (orgId: string, id: string) => Promise<unknown>, done: string) => {
+  // Runs one action over the selection. Alerts that failed go back to their
+  // old state and are selected again so the user can see which ones and retry.
+  const runBatch = async (
+    action: (orgId: string, id: string) => Promise<unknown>,
+    change: (alert: Alert) => Alert,
+    done: string,
+  ) => {
     if (!currentOrg || selectedIds.length === 0) return
-    setIsBatchProcessing(true)
-    const results = await Promise.allSettled(selectedIds.map((id) => action(currentOrg.id, id)))
-    const failed = selectedIds.filter((_, i) => results[i].status === 'rejected')
-    const ok = selectedIds.length - failed.length
+    const ids = selectedIds
+    setSelectedIds([])
+    const failed = await mutate({
+      keys: ids,
+      patch: (l) => updateAlerts(l, change, ids),
+      request: async () => {
+        const results = await Promise.allSettled(ids.map((id) => action(currentOrg.id, id)))
+        return ids.filter((_, i) => results[i].status === 'rejected')
+      },
+      commit: (l, failedIds) => updateAlerts(l, change, ids.filter((id) => !failedIds.includes(id))),
+    })
+    const ok = ids.length - failed.length
     if (failed.length === 0) addToast('success', `${ok} ${ok === 1 ? 'alert' : 'alerts'} ${done}`)
     else if (ok === 0) addToast('error', `None of the ${failed.length} selected alerts could be ${done}`)
-    else addToast('warning', `${ok} of ${selectedIds.length} alerts ${done}, ${failed.length} failed`)
-    setSelectedIds(failed)
-    if (ok > 0) {
-      loadAlerts()
-      notifyAlertsChanged()
-    }
-    setIsBatchProcessing(false)
+    else addToast('warning', `${ok} of ${ids.length} alerts ${done}, ${failed.length} failed`)
+    setSelectedIds((current) => [...new Set([...current, ...failed])])
+    if (ok > 0) notifyAlertsChanged()
   }
 
-  const handleBatchAck = () => runBatch(alertApi.ack, 'acknowledged')
-  const handleBatchResolve = () => runBatch(alertApi.resolve, 'resolved')
-  const handleBatchMarkRead = () => runBatch(alertApi.markRead, 'marked as read')
+  const handleBatchAck = () => runBatch(alertApi.ack, acknowledge, 'acknowledged')
+  const handleBatchResolve = () => runBatch(alertApi.resolve, resolve, 'resolved')
+  const handleBatchMarkRead = () => runBatch(alertApi.markRead, markRead, 'marked as read')
 
   const handleExportCsv = () => {
     if (alerts.length === 0) {
@@ -316,7 +339,6 @@ const AlertsPage = () => {
       {/* Floating Batch Actions Bar */}
       <AlertBatchBar
         selectedCount={selectedIds.length}
-        isBatchProcessing={isBatchProcessing}
         onAck={handleBatchAck}
         onResolve={handleBatchResolve}
         onMarkRead={handleBatchMarkRead}

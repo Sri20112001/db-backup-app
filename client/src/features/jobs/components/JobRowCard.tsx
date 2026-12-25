@@ -21,6 +21,7 @@ const SOURCE_ICON = {
 
 interface JobRowCardProps {
   job: BackupJob
+  isStarting: boolean
   onOpen: (jobId: string) => void
   onRunNow: (job: BackupJob) => void
   onToggle: (job: BackupJob) => void
@@ -31,6 +32,7 @@ interface JobRowCardProps {
 
 export default function JobRowCard({
   job,
+  isStarting,
   onOpen,
   onRunNow,
   onToggle,
@@ -132,10 +134,11 @@ export default function JobRowCard({
               e.stopPropagation()
               onRunNow(job)
             }}
+            disabled={isStarting}
             className="!px-2.5 !h-8 !text-[12px]"
           >
             <Play size={14} className="text-on-primary" />
-            Run Now
+            {isStarting ? 'Starting…' : 'Run Now'}
           </Action3DButton>
         )}
 

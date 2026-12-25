@@ -30,7 +30,7 @@ const DashboardPage = () => {
   const {
     overview, health, isLoading, isRefreshing, error,
     preflight, setPreflight,
-    loadDashboard, handleRunNow, doRunNow,
+    startingIds, loadDashboard, handleRunNow, doRunNow,
   } = useDashboardData()
 
   const failedJobs = health.filter((h) => h.status === 'FAILED' || h.status === 'WARNING')
@@ -101,6 +101,7 @@ const DashboardPage = () => {
                 anomalies={anomalies}
                 isLoading={isLoading}
                 onRunNow={canOperate ? handleRunNow : undefined}
+                startingIds={startingIds}
                 onSelectJob={(jobId) => navigate(`/jobs/${jobId}`)}
                 onReviewAlerts={() => navigate('/alerts')}
               />
@@ -119,6 +120,7 @@ const DashboardPage = () => {
                 health={health}
                 isLoading={isLoading}
                 onRunNow={canOperate ? handleRunNow : undefined}
+                startingIds={startingIds}
                 onNewJob={openNewJob}
                 onSelectJob={(jobId) => navigate(`/jobs/${jobId}`)}
                 onViewAll={() => navigate('/jobs')}

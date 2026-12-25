@@ -1,11 +1,14 @@
-import { useEffect, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { agentApi } from '@/services/api'
 import { API_BASE_URL as BASE } from '@/CONSTANTS'
 import { useAuthStore } from '@/store/authStore'
 import { useUIStore } from '@/store/uiStore'
+import { useOptimisticQuery } from '@/hooks/useOptimisticQuery'
 import type { EnrollmentTokenInfo, EnrollmentTokenResult } from '@/types'
 import { formatRelative, maskEnrollmentToken } from '@/utils/format'
 import { AlertTriangle, Check, Copy, Loader2 } from 'lucide-react'
+
+const NO_TOKENS: EnrollmentTokenInfo[] = []
 
 interface AgentEnrollmentPanelProps {
   defaultName?: string
@@ -66,28 +69,21 @@ const AgentEnrollmentPanel = ({ defaultName = '', onGenerated }: AgentEnrollment
   const [copiedUrl, setCopiedUrl] = useState(false)
   const [copiedLinuxCmd, setCopiedLinuxCmd] = useState(false)
   const [platformTab, setPlatformTab] = useState<'windows' | 'linux'>('windows')
-  const [pendingTokens, setPendingTokens] = useState<EnrollmentTokenInfo[]>([])
-  const [revokingTokenId, setRevokingTokenId] = useState<string | null>(null)
 
   // Absolute API URL for the setup wizard's "Server URL" prompt.
   const serverUrl = BASE.startsWith('http') ? BASE : `${window.location.origin}${BASE}`
 
-  const loadPendingTokens = async () => {
-    if (!currentOrg) return
-    try {
-      const toks = await agentApi.listTokens(currentOrg.id)
+  // Token management is auxiliary; the panel works without the list, so a
+  // failed load is not reported.
+  const fetchTokens = useMemo(() => {
+    if (!currentOrg) return null
+    return async () => {
+      const tokens = await agentApi.listTokens(currentOrg.id)
       const now = Date.now()
-      setPendingTokens(toks.filter((t) => !t.used_at && !t.revoked_at && new Date(t.expires_at).getTime() > now))
-    } catch {
-      // Token management is auxiliary; the panel works without the list.
-      setPendingTokens([])
+      return tokens.filter((t) => !t.used_at && !t.revoked_at && new Date(t.expires_at).getTime() > now)
     }
-  }
-
-  useEffect(() => {
-    void loadPendingTokens()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentOrg])
+  const { value: pendingTokens, reload: reloadTokens, mutate } = useOptimisticQuery(NO_TOKENS, fetchTokens)
 
   const handleGenerateToken = async () => {
     if (!currentOrg) return
@@ -96,7 +92,7 @@ const AgentEnrollmentPanel = ({ defaultName = '', onGenerated }: AgentEnrollment
       const token = await agentApi.enrollmentToken(currentOrg.id, { name: agentName.trim() || undefined })
       setEnroll(token)
       onGenerated?.(token)
-      void loadPendingTokens()
+      reloadTokens()
     } catch { addToast('error', 'Failed to generate enrollment token') }
     finally { setIsGenerating(false) }
   }
@@ -127,15 +123,15 @@ const AgentEnrollmentPanel = ({ defaultName = '', onGenerated }: AgentEnrollment
 
   const handleRevokeToken = async (id: string) => {
     if (!currentOrg) return
-    setRevokingTokenId(id)
     try {
-      await agentApi.revokeToken(currentOrg.id, id)
+      await mutate({
+        keys: [id],
+        patch: (tokens) => tokens.filter((t) => t.id !== id),
+        request: () => agentApi.revokeToken(currentOrg.id, id),
+      })
       addToast('success', 'Enrollment token revoked')
-      setPendingTokens((prev) => prev.filter((t) => t.id !== id))
     } catch {
       addToast('error', 'Failed to revoke token')
-    } finally {
-      setRevokingTokenId(null)
     }
   }
 
@@ -364,11 +360,10 @@ const AgentEnrollmentPanel = ({ defaultName = '', onGenerated }: AgentEnrollment
                 </span>
                 <button
                   type="button"
-                  disabled={revokingTokenId === t.id}
                   onClick={() => void handleRevokeToken(t.id)}
-                  className="text-[11px] font-medium text-error hover:underline disabled:opacity-50 shrink-0 rounded px-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                  className="text-[11px] font-medium text-error hover:underline shrink-0 rounded px-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                 >
-                  {revokingTokenId === t.id ? 'Revoking…' : 'Revoke'}
+                  Revoke
                 </button>
               </div>
             ))}

@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { storageApi } from '@/services/api'
 import { useAuthStore } from '@/store/authStore'
 import { useUIStore } from '@/store/uiStore'
 import { usePermissions } from '@/hooks/usePermissions'
+import { useOptimisticQuery } from '@/hooks/useOptimisticQuery'
 import type { StorageTarget, StorageType } from '@/types'
 import EmptyState from '@/components/EmptyState'
 import Pagination from '@/components/Pagination'
@@ -26,11 +27,15 @@ const typeIcon: Record<StorageType, LucideIcon> = { S3: CloudUpload, LOCAL: Hard
 const typeColor: Record<StorageType, string> = { S3: 'text-primary', LOCAL: 'text-on-surface-variant', SMB: 'text-primary' }
 const typeBg: Record<StorageType, string> = { S3: 'bg-primary-container', LOCAL: 'bg-surface-variant', SMB: 'bg-primary-container' }
 
+const NO_TARGETS: StorageTarget[] = []
+
 const StoragePage = () => {
   const { currentOrg } = useAuthStore()
   const { addToast } = useUIStore()
   const { canOperate, canAdmin } = usePermissions()
-  const [targets, setTargets] = useState<StorageTarget[]>([])
+  const fetchTargets = useMemo(() => (currentOrg ? () => storageApi.list(currentOrg.id) : null), [currentOrg])
+  const onLoadError = useCallback(() => addToast('error', 'Failed to load storage'), [addToast])
+  const { value: targets, isLoading, reload: loadTargets, mutate } = useOptimisticQuery(NO_TARGETS, fetchTargets, onLoadError)
   const [search, setSearch] = useState('')
   const [typeFilter, setTypeFilter] = useState<StorageType | ''>('')
   const [sort, setSort] = useState('name-asc')
@@ -48,7 +53,6 @@ const StoragePage = () => {
     sort === 'name-desc' ? b.name.localeCompare(a.name) : a.name.localeCompare(b.name),
   )
   const paged = usePagination(sorted, 6, `${search}|${typeFilter}|${sort}|${currentOrg?.id ?? ''}`)
-  const [isLoading, setIsLoading] = useState(true)
   const [showAdd, setShowAdd] = useState(false)
   const [deleteId, setDeleteId] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -70,18 +74,6 @@ const StoragePage = () => {
     }
   }
 
-  // Wrapped so the fetch effect can depend on it; identity only changes when
-  // the org (or toast fn) does.
-  const loadTargets = useCallback(() => {
-    if (!currentOrg) return
-    setIsLoading(true)
-    storageApi.list(currentOrg.id).then(setTargets).catch(() => addToast('error', 'Failed to load storage')).finally(() => setIsLoading(false))
-  }, [currentOrg, addToast])
-
-  useEffect(() => {
-    loadTargets()
-  }, [loadTargets])
-
   const handleCreate = async (data: Record<string, unknown>) => {
     if (!currentOrg) return
     setIsSubmitting(true)
@@ -96,11 +88,14 @@ const StoragePage = () => {
 
   const handleDelete = async () => {
     if (!currentOrg || !deleteId) return
+    setDeleteId(null)
     try {
-      await storageApi.delete(currentOrg.id, deleteId)
+      await mutate({
+        keys: [deleteId],
+        patch: (list) => list.filter((t) => t.id !== deleteId),
+        request: () => storageApi.delete(currentOrg.id, deleteId),
+      })
       addToast('success', 'Storage target removed')
-      setDeleteId(null)
-      loadTargets()
     } catch (err: unknown) { addToast('error', err instanceof Error ? err.message : 'Failed to delete') }
   }
 
