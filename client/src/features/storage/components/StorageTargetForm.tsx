@@ -21,14 +21,15 @@ const StorageTargetForm = ({ onSubmit, isSubmitting = false, submitLabel = 'Save
   const { currentOrg } = useAuthStore()
   const [form, setForm] = useState(emptyForm)
   const [regions, setRegions] = useState<S3Region[]>([])
+  const [regionIsCustom, setRegionIsCustom] = useState(false)
 
   useEffect(() => {
     if (!currentOrg) { setRegions([]); return }
     regionApi.list(currentOrg.id).then(setRegions).catch(() => setRegions([]))
   }, [currentOrg])
 
-  const regionIsCustom = form.region !== '' && !regions.some((r) => r.code === form.region)
   const handleRegionSelect = (value: string) => {
+    setRegionIsCustom(value === '__custom')
     if (value === '__custom') {
       setForm((f) => ({ ...f, region: '' }))
       return
@@ -87,7 +88,7 @@ const StorageTargetForm = ({ onSubmit, isSubmitting = false, submitLabel = 'Save
             </select>
           </div>
           {regionIsCustom && (
-            <div><label className={labelCls}>Custom region code</label><input type="text" value={form.region} onChange={(e) => setForm((f) => ({ ...f, region: e.target.value }))} placeholder="auto, custom-region-1…" className={`${inputCls} font-mono text-[13px]`} /></div>
+            <div><label className={labelCls}>Custom region code</label><input type="text" value={form.region} onChange={(e) => setForm((f) => ({ ...f, region: e.target.value }))} required placeholder="auto, custom-region-1…" className={`${inputCls} font-mono text-[13px]`} /></div>
           )}
           <div><label className={labelCls}>Endpoint (S3-compatible)</label><input type="text" value={form.endpoint} onChange={(e) => setForm((f) => ({ ...f, endpoint: e.target.value }))} placeholder="https://minio:9000 or https://xyz.r2.cloudflarestorage.com" className={inputCls} /></div>
           <label className="flex items-start gap-2.5 p-3 rounded-lg bg-surface-container-low border border-surface-variant cursor-pointer">
@@ -109,7 +110,7 @@ const StorageTargetForm = ({ onSubmit, isSubmitting = false, submitLabel = 'Save
         <Lock size={12} className="text-on-primary-container" />
         Credentials are encrypted with AES-256-GCM before storage
       </p>
-      <button type="submit" disabled={isSubmitting} className="w-full h-9 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary-container transition-colors disabled:opacity-60 flex items-center justify-center gap-2">
+      <button type="submit" disabled={isSubmitting} className="w-full h-9 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary/90 transition-colors disabled:opacity-60 flex items-center justify-center gap-2">
         {isSubmitting && <Loader2 size={14} className="animate-spin" />}
         {submitLabel}
       </button>

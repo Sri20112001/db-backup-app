@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom'
 import { agentApi, machineApi, jobApi } from '@/services/api'
 import { useAuthStore } from '@/store/authStore'
 import { useUIStore } from '@/store/uiStore'
+import { usePermissions } from '@/hooks/usePermissions'
 import type { Agent, Machine, BackupJob } from '@/types'
 import StatusBadge from '@/components/StatusBadge'
 import { Page } from '@/components/Page'
@@ -16,6 +17,7 @@ const AgentDetailPage = () => {
   const { id } = useParams<{ id: string }>()
   const { currentOrg } = useAuthStore()
   const { addToast } = useUIStore()
+  const { canOperate, canAdmin } = usePermissions()
   const navigate = useNavigate()
   const [agent, setAgent] = useState<Agent | null>(null)
   const [machines, setMachines] = useState<Machine[]>([])
@@ -64,7 +66,7 @@ const AgentDetailPage = () => {
   if (isLoading) {
     return (
       <div className="flex items-center justify-center h-64">
-        <Loader2 size={32} className="text-[#c3c6d7] animate-spin" />
+        <Loader2 size={32} className="text-outline animate-spin" />
       </div>
     )
   }
@@ -115,11 +117,13 @@ const AgentDetailPage = () => {
               ) : (
                 <>
                   {agent.name}
-                  <button type="button" aria-label="Rename agent"
-                    onClick={() => { setDraftName(agent.name); setEditingName(true) }}
-                    className="p-1 rounded text-on-surface-variant hover:text-primary hover:bg-surface-container-high transition-colors">
-                    <Pencil size={14} />
-                  </button>
+                  {canAdmin && (
+                    <button type="button" aria-label="Rename agent"
+                      onClick={() => { setDraftName(agent.name); setEditingName(true) }}
+                      className="p-1 rounded text-on-surface-variant hover:text-primary hover:bg-surface-container-high transition-colors">
+                      <Pencil size={14} />
+                    </button>
+                  )}
                 </>
               )}
             </h1>
@@ -174,9 +178,11 @@ const AgentDetailPage = () => {
           {jobs.length === 0 ? (
             <div className="p-5 rounded-xl bg-surface-container-lowest border border-surface-variant text-center text-[13px] text-on-surface-variant">
               No backup jobs assigned to this agent.{' '}
-              <button type="button" onClick={() => setShowNew(true)} className="text-primary hover:underline">
-                Create one
-              </button>
+              {canOperate && (
+                <button type="button" onClick={() => setShowNew(true)} className="text-primary hover:underline">
+                  Create one
+                </button>
+              )}
             </div>
           ) : (
             <div className="flex flex-col gap-2">

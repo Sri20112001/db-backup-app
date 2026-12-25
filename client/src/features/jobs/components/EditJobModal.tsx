@@ -7,6 +7,8 @@ import { Loader2, FolderSearch } from 'lucide-react'
 import Modal from '@/components/ui/modal/Modal'
 import FolderBrowser from '@/components/FolderBrowser'
 import ScheduleBuilder from '@/components/ScheduleBuilder'
+import TimezoneSelect from '@/components/TimezoneSelect'
+import { cronIssue } from '@/utils/schedule'
 import ConnectionDatabasePicker from './ConnectionDatabasePicker'
 
 interface Props {
@@ -121,16 +123,21 @@ const EditJobModal = ({ jobId, onClose, onSaved }: Props) => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!currentOrg || !jobId) return
+    const issue = cronIssue(form.cron_expr)
+    if (issue) {
+      addToast('error', issue)
+      return
+    }
     setIsSubmitting(true)
     try {
       // export_format is MongoDB-only server-side: strip it for every other
-      // source type (the form keeps an ARCHIVE fallback). Empty policy_id
-      // means "leave attached policy unchanged". connection_id is omitted when
-      // empty so the server leaves the job's connection untouched (filesystem /
-      // legacy jobs stay backward compatible).
+      // source type (the form keeps an ARCHIVE fallback). policy_id and
+      // cron_expr are always sent: empty detaches the policy and makes the
+      // job manual. connection_id is omitted when empty so the server leaves
+      // the job's connection untouched (filesystem / legacy jobs stay
+      // backward compatible).
       const payload: Record<string, unknown> = { ...form }
       if (payload.source_type !== 'MONGODB') delete payload.export_format
-      if (!payload.policy_id) delete payload.policy_id
       if (!payload.connection_id) delete payload.connection_id
       if (payload.source_type === 'FILESYSTEM' || payload.source_type === 'DBF') delete payload.connection_id
       await jobApi.update(currentOrg.id, jobId, payload)
@@ -146,7 +153,7 @@ const EditJobModal = ({ jobId, onClose, onSaved }: Props) => {
 
   return (
     <>
-    <Modal isOpen onClose={onClose} title="Edit Backup Job" size="2xl">
+    <Modal isOpen onClose={onClose} title="Edit Backup Job" size="2xl" closeOnBackdrop={false} closeOnEscape={false}>
         {isLoading ? (
           <div className="flex items-center justify-center py-16">
             <Loader2 size={32} className="text-on-surface-variant animate-spin" />
@@ -246,15 +253,11 @@ const EditJobModal = ({ jobId, onClose, onSaved }: Props) => {
             />
 
             <Field label="Timezone">
-              <select
+              <TimezoneSelect
                 value={form.timezone}
-                onChange={(e) => update('timezone', e.target.value)}
+                onChange={(tz) => update('timezone', tz)}
                 className="w-full h-9 px-3 rounded-lg border border-surface-variant bg-surface-container-low text-[14px] text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all"
-              >
-                {['UTC', 'America/New_York', 'America/Chicago', 'America/Los_Angeles', 'Europe/London', 'Europe/Berlin', 'Asia/Tokyo'].map((tz) => (
-                  <option key={tz} value={tz}>{tz}</option>
-                ))}
-              </select>
+              />
             </Field>
 
             <Field label="Backup Policy (optional — governs schedule, processing, retention, retry)">
@@ -264,7 +267,7 @@ const EditJobModal = ({ jobId, onClose, onSaved }: Props) => {
                 className="w-full h-9 px-3 rounded-lg border border-surface-variant bg-surface-container-low text-[14px] text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all"
               >
                 <option value="">Job-specific settings (no policy)</option>
-                {policies.filter((p) => p.enabled).map((p) => (
+                {policies.filter((p) => p.enabled || p.id === form.policy_id).map((p) => (
                   <option key={p.id} value={p.id}>{p.name} · {p.cron_expr || 'manual'}</option>
                 ))}
               </select>
@@ -274,8 +277,9 @@ const EditJobModal = ({ jobId, onClose, onSaved }: Props) => {
               <Field label="Retention (days)">
                 <input
                   type="number"
-                  value={form.retention_days}
-                  onChange={(e) => update('retention_days', parseInt(e.target.value))}
+                  value={form.retention_days || ''}
+                  onChange={(e) => update('retention_days', parseInt(e.target.value, 10) || 0)}
+                  required
                   min={1}
                   max={365}
                   className="w-full h-9 px-3 rounded-lg border border-surface-variant bg-surface-container-low text-[14px] text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all"
@@ -328,7 +332,7 @@ const EditJobModal = ({ jobId, onClose, onSaved }: Props) => {
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="px-4 h-9 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary-container transition-colors disabled:opacity-60 flex items-center gap-2"
+                className="px-4 h-9 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary/90 transition-colors disabled:opacity-60 flex items-center gap-2"
               >
                 {isSubmitting && <Loader2 size={14} className="animate-spin" />}
                 {isSubmitting ? 'Saving...' : 'Save Changes'}

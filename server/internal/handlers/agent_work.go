@@ -161,6 +161,17 @@ func connectionFor(job models.BackupJob, encKey []byte) *agentConnectionDTO {
 	return buildAgentConnectionDTO(job.Connection, encKey)
 }
 
+// storageForRun returns the target a run was created for. A job can be moved
+// to another target afterwards; its existing backups stay where they were
+// written. Falls back to the job's target when the original was deleted.
+func (h *AgentWorkHandler) storageForRun(run models.BackupRun) models.StorageTarget {
+	var target models.StorageTarget
+	if err := h.db.Where("id = ?", run.StorageTargetID).First(&target).Error; err == nil {
+		return target
+	}
+	return run.BackupJob.StorageTarget
+}
+
 // storageConfigFor resolves a target into a claim-ready config, unwrapping
 // credentials only for providers that need the agent to present them (S3).
 func storageConfigFor(target models.StorageTarget, encKey []byte) agentStorageConfigDTO {
@@ -248,6 +259,8 @@ func (h *AgentWorkHandler) ClaimRun(c *gin.Context) {
 	}
 	publishRun(run, models.RunRunning, 0, 0, 0, "", "", "")
 
+	storage := h.storageForRun(run)
+
 	// Execution settings resolve policy-first so attached jobs run with
 	// policy mode/encryption/retention; legacy jobs use inline settings.
 	eff := models.EffectivePolicy(&run.BackupJob)
@@ -279,12 +292,12 @@ func (h *AgentWorkHandler) ClaimRun(c *gin.Context) {
 			RetentionDays:   eff.RetentionDays,
 			ExportFormat:    run.BackupJob.ExportFormat,
 			Connection:      connectionFor(run.BackupJob, h.encKey),
-			StorageType:     string(run.BackupJob.StorageTarget.Type),
-			StorageBucket:   run.BackupJob.StorageTarget.Bucket,
-			StorageRegion:   run.BackupJob.StorageTarget.Region,
-			StorageEndpoint: run.BackupJob.StorageTarget.Endpoint,
-			StoragePath:     run.BackupJob.StorageTarget.Path,
-			Storage:         storageConfigFor(run.BackupJob.StorageTarget, h.encKey),
+			StorageType:     string(storage.Type),
+			StorageBucket:   storage.Bucket,
+			StorageRegion:   storage.Region,
+			StorageEndpoint: storage.Endpoint,
+			StoragePath:     storage.Path,
+			Storage:         storageConfigFor(storage, h.encKey),
 		},
 	})
 }

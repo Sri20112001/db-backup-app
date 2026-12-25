@@ -74,7 +74,7 @@ const AgentStep = ({ onDone, onBack }: AgentStepProps) => {
             type="button"
             onClick={onDone}
             disabled={!agentDetected}
-            className="flex items-center gap-2 px-5 h-10 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary-container transition-colors disabled:opacity-50"
+            className="flex items-center gap-2 px-5 h-10 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary/90 transition-colors disabled:opacity-50"
           >
             Continue
             <ArrowRight size={16} />

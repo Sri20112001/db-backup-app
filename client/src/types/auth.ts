@@ -8,7 +8,9 @@ export interface Organization {
   id: string
   name: string
   slug: string
-  user_limit: number
+  user_limit?: number
+  /** The signed-in user's role in this organization. */
+  role?: MemberRole
 }
 
 export interface OrganizationMember {

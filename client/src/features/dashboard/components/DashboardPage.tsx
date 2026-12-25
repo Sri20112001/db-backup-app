@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AlertTriangle } from 'lucide-react'
 import { useUIStore } from '@/store/uiStore'
+import { usePermissions } from '@/hooks/usePermissions'
 import RunDetailDrawer from '@/features/history/components/RunDetailDrawer'
 import NewJobModal from '@/features/jobs/components/NewJobModal'
 import { useDashboardData } from '../hooks/useDashboardData'
@@ -23,6 +24,8 @@ const DashboardPage = () => {
   const navigate = useNavigate()
   const { openRunDetail, runDetailId } = useUIStore()
   const [showNew, setShowNew] = useState(false)
+  const { canOperate } = usePermissions()
+  const openNewJob = canOperate ? () => setShowNew(true) : undefined
 
   const {
     overview, health, isLoading, isRefreshing, error,
@@ -48,7 +51,7 @@ const DashboardPage = () => {
         />
       )}
 
-      <DashboardHeader overview={overview} onNewJob={() => setShowNew(true)} />
+      <DashboardHeader overview={overview} onNewJob={openNewJob} />
 
       {loadFailed ? (
         <div role="alert" className="flex-1 flex flex-col items-center justify-center gap-4 text-center px-4">
@@ -62,7 +65,7 @@ const DashboardPage = () => {
           <button
             type="button"
             onClick={loadDashboard}
-            className="px-4 h-9 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary-container transition-colors"
+            className="px-4 h-9 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary/90 transition-colors"
           >
             Retry
           </button>
@@ -97,7 +100,7 @@ const DashboardPage = () => {
                 failedJobs={failedJobs}
                 anomalies={anomalies}
                 isLoading={isLoading}
-                onRunNow={handleRunNow}
+                onRunNow={canOperate ? handleRunNow : undefined}
                 onSelectJob={(jobId) => navigate(`/jobs/${jobId}`)}
                 onReviewAlerts={() => navigate('/alerts')}
               />
@@ -106,7 +109,7 @@ const DashboardPage = () => {
                 isLoading={isLoading}
                 onOpenRun={openRunDetail}
                 onViewAll={() => navigate('/history')}
-                onNewJob={() => setShowNew(true)}
+                onNewJob={openNewJob}
               />
             </div>
 
@@ -115,8 +118,8 @@ const DashboardPage = () => {
               <JobsPanel
                 health={health}
                 isLoading={isLoading}
-                onRunNow={handleRunNow}
-                onNewJob={() => setShowNew(true)}
+                onRunNow={canOperate ? handleRunNow : undefined}
+                onNewJob={openNewJob}
                 onSelectJob={(jobId) => navigate(`/jobs/${jobId}`)}
                 onViewAll={() => navigate('/jobs')}
               />

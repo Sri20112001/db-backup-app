@@ -7,6 +7,7 @@ import type { Agent, StorageTarget, BackupPolicy, DatabaseConnection } from '@/t
 import { ArrowLeft, ArrowRight, ChevronRight, Check, Loader2 } from 'lucide-react'
 import Action3DButton from '@/components/ui/Action3DButton'
 import FolderBrowser from '@/components/FolderBrowser'
+import { cronIssue } from '@/utils/schedule'
 
 import {
   INITIAL_JOB_WIZARD_FORM,
@@ -97,8 +98,9 @@ const JobWizard = ({ onClose, onSaved, onCancel }: JobWizardProps = {}) => {
       return !!form.source_path
     }
     if (step === 1) return !!form.agent_id
-    if (step === 2) return !!form.cron_expr
-    if (step === 3) return !!form.storage_target_id
+    // An empty schedule is a valid choice: the job is manual.
+    if (step === 2) return policyGoverns('schedule') || !cronIssue(form.cron_expr)
+    if (step === 3) return !!form.storage_target_id && (policyGoverns('processing') || form.retention_days >= 1)
     return true
   }
 

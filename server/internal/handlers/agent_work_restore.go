@@ -55,6 +55,7 @@ func connectionForRestore(job models.RestoreJob, encKey []byte) *agentConnection
 }
 
 func (h *AgentWorkHandler) toAgentRestoreDTO(job models.RestoreJob) agentRestoreDTO {
+	storage := h.storageForRun(job.BackupRun)
 	dto := agentRestoreDTO{
 		ID:              job.ID,
 		BackupRunID:     job.BackupRunID,
@@ -62,8 +63,8 @@ func (h *AgentWorkHandler) toAgentRestoreDTO(job models.RestoreJob) agentRestore
 		TargetDatabase:  job.TargetDatabase,
 		Status:          string(job.Status),
 		StoragePath:     job.BackupRun.StoragePath,
-		StorageType:     string(job.BackupRun.BackupJob.StorageTarget.Type),
-		Storage:         storageConfigFor(job.BackupRun.BackupJob.StorageTarget, h.encKey),
+		StorageType:     string(storage.Type),
+		Storage:         storageConfigFor(storage, h.encKey),
 		Connection:      connectionForRestore(job, h.encKey),
 		SourceType:      string(job.BackupRun.BackupJob.SourceType),
 		SourceDatabase:  job.BackupRun.BackupJob.SourceDatabase,

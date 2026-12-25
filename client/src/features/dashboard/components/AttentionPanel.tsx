@@ -7,7 +7,8 @@ interface AttentionPanelProps {
   failedJobs: JobHealth[]
   anomalies: SizeAnomaly[]
   isLoading: boolean
-  onRunNow: (jobId: string, jobName: string) => void
+  /** Omitted when the user's role cannot run jobs. */
+  onRunNow?: (jobId: string, jobName: string) => void
   onSelectJob: (jobId: string) => void
   onReviewAlerts: () => void
 }
@@ -30,9 +31,9 @@ const AttentionPanel = ({ failedJobs, anomalies, isLoading, onRunNow, onSelectJo
 
   if (empty) {
     return (
-      <div className="flex items-center gap-2.5 px-4 py-2 rounded-lg bg-emerald-50 border border-emerald-200 shrink-0">
-        <CheckCircle2 size={15} className="text-emerald-600 shrink-0" />
-        <p className="text-[13px] font-medium text-emerald-800">
+      <div className="flex items-center gap-2.5 px-4 py-2 rounded-lg bg-success-container border border-success/30 shrink-0">
+        <CheckCircle2 size={15} className="text-success shrink-0" />
+        <p className="text-[13px] font-medium text-on-success-container">
           All clear — every backup job is healthy.
         </p>
       </div>
@@ -58,7 +59,7 @@ const AttentionPanel = ({ failedJobs, anomalies, isLoading, onRunNow, onSelectJo
           </button>
         )}
       </div>
-      <div className="max-h-36 overflow-y-auto divide-y divide-[#e9edff]">
+      <div className="max-h-36 overflow-y-auto divide-y divide-surface-variant">
         {failedJobs.map((job) => (
           <div key={job.job_id} className="px-4 py-2 flex items-center gap-3 hover:bg-surface-container-low/40 transition-colors">
             <StatusBadge status={job.status} size="sm" />
@@ -73,15 +74,17 @@ const AttentionPanel = ({ failedJobs, anomalies, isLoading, onRunNow, onSelectJo
               </p>
             </div>
             <div className="flex items-center gap-1 shrink-0">
-              <button
-                type="button"
-                onClick={() => onRunNow(job.job_id, job.job_name)}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/10 text-primary hover:bg-primary hover:text-on-primary transition-all duration-200 shrink-0 text-[12px] font-medium"
-                title="Run now (with pre-flight check)"
-              >
-                <Play size={12} className="fill-current" />
-                Retry
-              </button>
+              {onRunNow && (
+                <button
+                  type="button"
+                  onClick={() => onRunNow(job.job_id, job.job_name)}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/10 text-primary hover:bg-primary hover:text-on-primary transition-all duration-200 shrink-0 text-[12px] font-medium"
+                  title="Run now (with pre-flight check)"
+                >
+                  <Play size={12} className="fill-current" />
+                  Retry
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => onSelectJob(job.job_id)}
@@ -95,11 +98,11 @@ const AttentionPanel = ({ failedJobs, anomalies, isLoading, onRunNow, onSelectJo
         ))}
         {anomalies.map((a) => (
           <div key={a.run_id} className="px-4 py-2 flex items-center gap-3">
-            <TrendingDown size={14} className="text-amber-600 shrink-0" />
+            <TrendingDown size={14} className="text-warning shrink-0" />
             <p className="text-[12px] text-on-surface-variant truncate">
               <span className="font-medium text-on-surface">{a.job_name}</span>
               {' — size '}
-              <span className="font-mono font-medium text-amber-700">
+              <span className="font-mono font-medium text-warning">
                 {a.pct_change > 0 ? '+' : ''}{a.pct_change}%
               </span>
               {' vs baseline'}

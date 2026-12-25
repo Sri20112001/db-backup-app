@@ -119,53 +119,28 @@ const AlertsPage = () => {
     }
   }
 
-  const handleBatchAck = async () => {
+  // Runs one action over the selection. Alerts that failed stay selected so
+  // the user can see which ones and retry.
+  const runBatch = async (action: (orgId: string, id: string) => Promise<unknown>, done: string) => {
     if (!currentOrg || selectedIds.length === 0) return
     setIsBatchProcessing(true)
-    try {
-      await Promise.allSettled(selectedIds.map((id) => alertApi.ack(currentOrg.id, id)))
-      addToast('success', `Acknowledged ${selectedIds.length} alerts`)
-      setSelectedIds([])
+    const results = await Promise.allSettled(selectedIds.map((id) => action(currentOrg.id, id)))
+    const failed = selectedIds.filter((_, i) => results[i].status === 'rejected')
+    const ok = selectedIds.length - failed.length
+    if (failed.length === 0) addToast('success', `${ok} ${ok === 1 ? 'alert' : 'alerts'} ${done}`)
+    else if (ok === 0) addToast('error', `None of the ${failed.length} selected alerts could be ${done}`)
+    else addToast('warning', `${ok} of ${selectedIds.length} alerts ${done}, ${failed.length} failed`)
+    setSelectedIds(failed)
+    if (ok > 0) {
       loadAlerts()
       notifyAlertsChanged()
-    } catch {
-      addToast('error', 'Failed to batch acknowledge alerts')
-    } finally {
-      setIsBatchProcessing(false)
     }
+    setIsBatchProcessing(false)
   }
 
-  const handleBatchResolve = async () => {
-    if (!currentOrg || selectedIds.length === 0) return
-    setIsBatchProcessing(true)
-    try {
-      await Promise.allSettled(selectedIds.map((id) => alertApi.resolve(currentOrg.id, id)))
-      addToast('success', `Resolved ${selectedIds.length} alerts`)
-      setSelectedIds([])
-      loadAlerts()
-      notifyAlertsChanged()
-    } catch {
-      addToast('error', 'Failed to batch resolve alerts')
-    } finally {
-      setIsBatchProcessing(false)
-    }
-  }
-
-  const handleBatchMarkRead = async () => {
-    if (!currentOrg || selectedIds.length === 0) return
-    setIsBatchProcessing(true)
-    try {
-      await Promise.allSettled(selectedIds.map((id) => alertApi.markRead(currentOrg.id, id)))
-      addToast('success', `Marked ${selectedIds.length} alerts as read`)
-      setSelectedIds([])
-      loadAlerts()
-      notifyAlertsChanged()
-    } catch {
-      addToast('error', 'Failed to batch mark alerts as read')
-    } finally {
-      setIsBatchProcessing(false)
-    }
-  }
+  const handleBatchAck = () => runBatch(alertApi.ack, 'acknowledged')
+  const handleBatchResolve = () => runBatch(alertApi.resolve, 'resolved')
+  const handleBatchMarkRead = () => runBatch(alertApi.markRead, 'marked as read')
 
   const handleExportCsv = () => {
     if (alerts.length === 0) {

@@ -2,8 +2,10 @@ import { useCallback, useEffect, useState } from 'react'
 import { memberApi, authApi } from '@/services/api'
 import { useAuthStore } from '@/store/authStore'
 import { useUIStore } from '@/store/uiStore'
+import { usePermissions } from '@/hooks/usePermissions'
 import type { OrganizationMember, MemberRole } from '@/types'
 import { UserPlus, UserMinus, Loader2 } from 'lucide-react'
+import ConfirmDialog from '@/components/ConfirmDialog'
 import Pagination from '@/components/Pagination'
 import { Page, PageHeader } from '@/components/Page'
 import { usePagination } from '@/hooks/usePagination'
@@ -21,12 +23,14 @@ const roleColor: Record<MemberRole, string> = {
 const SettingsPage = () => {
   const { currentOrg, user } = useAuthStore()
   const { addToast } = useUIStore()
+  const { canAdmin } = usePermissions()
   const [tab, setTab] = useState(0)
   const [members, setMembers] = useState<OrganizationMember[]>([])
   const pagedMembers = usePagination(members, 8, currentOrg?.id ?? '')
   const [isLoading, setIsLoading] = useState(false)
   const [showInvite, setShowInvite] = useState(false)
   const [inviteForm, setInviteForm] = useState({ email: '', name: '', password: '', role: 'VIEWER' as MemberRole })
+  const [removing, setRemoving] = useState<OrganizationMember | null>(null)
   const [isInviting, setIsInviting] = useState(false)
   const [pwForm, setPwForm] = useState({ current: '', next: '', confirm: '' })
   const [isPwLoading, setIsPwLoading] = useState(false)
@@ -61,16 +65,18 @@ const SettingsPage = () => {
       await memberApi.updateRole(currentOrg.id, userId, role)
       addToast('success', 'Role updated')
       loadMembers()
-    } catch { addToast('error', 'Failed to update role') }
+    } catch (err: unknown) { addToast('error', err instanceof Error ? err.message : 'Failed to update role') }
   }
 
-  const handleRemove = async (userId: string) => {
-    if (!currentOrg) return
+  const handleRemove = async () => {
+    if (!currentOrg || !removing) return
+    const userId = removing.user_id
+    setRemoving(null)
     try {
       await memberApi.remove(currentOrg.id, userId)
       addToast('success', 'Member removed')
       loadMembers()
-    } catch { addToast('error', 'Failed to remove member') }
+    } catch (err: unknown) { addToast('error', err instanceof Error ? err.message : 'Failed to remove member') }
   }
 
   const handlePasswordChange = async (e: React.FormEvent) => {
@@ -105,13 +111,13 @@ const SettingsPage = () => {
       />
 
       {/* Tabs */}
-      <div className="flex items-center gap-1 border-b border-surface-variant shrink-0">
+      <div className="flex items-center gap-1 border-b border-surface-variant shrink-0 overflow-x-auto overflow-y-hidden">
         {TABS.map((t, i) => (
           <button
             key={t}
             type="button"
             onClick={() => setTab(i)}
-            className={`px-4 py-2.5 text-[13px] font-medium transition-colors border-b-2 -mb-px ${
+            className={`shrink-0 whitespace-nowrap px-3 sm:px-4 py-2.5 text-[13px] font-medium transition-colors border-b-2 ${
               tab === i ? 'border-primary text-primary' : 'border-transparent text-on-surface-variant hover:text-on-surface'
             }`}
           >
@@ -148,10 +154,12 @@ const SettingsPage = () => {
         <div className="flex flex-col gap-4">
           <div className="flex items-center justify-between">
             <h2 className="text-[14px] font-semibold text-on-surface">Team Members ({members.length})</h2>
-            <button type="button" onClick={() => setShowInvite(true)} className="flex items-center gap-1.5 px-3 h-8 rounded-lg bg-primary text-on-primary text-[12px] font-medium hover:bg-primary-container transition-colors">
-              <UserPlus size={14} />
-              Add Member
-            </button>
+            {canAdmin && (
+              <button type="button" onClick={() => setShowInvite(true)} className="flex items-center gap-1.5 px-3 h-8 rounded-lg bg-primary text-on-primary text-[12px] font-medium hover:bg-primary/90 transition-colors">
+                <UserPlus size={14} />
+                Add Member
+              </button>
+            )}
           </div>
 
           <div className="flex flex-col rounded-xl bg-surface-container-lowest border border-surface-variant shadow-sm overflow-hidden">
@@ -164,7 +172,7 @@ const SettingsPage = () => {
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#e9edff]">
+              <tbody className="divide-y divide-surface-variant">
                 {isLoading ? (
                   [...Array(3)].map((_, i) => (
                     <tr key={i} className="animate-pulse">
@@ -192,7 +200,7 @@ const SettingsPage = () => {
                       <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold uppercase ${roleColor[m.role]}`}>{m.role}</span>
                     </td>
                     <td className="py-3 px-4">
-                      {m.user?.id !== user?.id && (
+                      {canAdmin && m.user?.id !== user?.id && (
                         <div className="flex items-center gap-2">
                           <select
                             value={m.role}
@@ -203,7 +211,7 @@ const SettingsPage = () => {
                               <option key={r} value={r}>{r}</option>
                             ))}
                           </select>
-                          <button type="button" onClick={() => handleRemove(m.user_id)} className="p-1 rounded text-on-surface-variant hover:text-error hover:bg-error-container/30 transition-colors">
+                          <button type="button" onClick={() => setRemoving(m)} title="Remove member" aria-label={`Remove ${m.user?.name ?? 'member'}`} className="p-1 rounded text-on-surface-variant hover:text-error hover:bg-error-container/30 transition-colors">
                             <UserMinus size={14} />
                           </button>
                         </div>
@@ -224,6 +232,17 @@ const SettingsPage = () => {
             onPage={pagedMembers.setPage}
           />
 
+          {removing && (
+            <ConfirmDialog
+              title={`Remove ${removing.user?.name || removing.user?.email || 'this member'}?`}
+              message="They lose access to this organization immediately. You can add them again later."
+              confirmLabel="Remove Member"
+              danger
+              onConfirm={() => void handleRemove()}
+              onCancel={() => setRemoving(null)}
+            />
+          )}
+
           {/* Invite modal */}
           {showInvite && (
             <div className="fixed inset-0 z-[200] flex items-center justify-center">
@@ -242,7 +261,7 @@ const SettingsPage = () => {
                   </div>
                   <div className="flex items-center justify-end gap-3 mt-2">
                     <button type="button" onClick={() => setShowInvite(false)} className="px-4 h-9 rounded-lg bg-surface-container-lowest border border-surface-variant text-on-surface text-[13px] font-medium hover:bg-surface-container-low transition-colors">Cancel</button>
-                    <button type="submit" disabled={isInviting} className="px-4 h-9 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary-container transition-colors disabled:opacity-60 flex items-center gap-2">
+                    <button type="submit" disabled={isInviting} className="px-4 h-9 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary/90 transition-colors disabled:opacity-60 flex items-center gap-2">
                       {isInviting && <Loader2 size={14} className="animate-spin" />}
                       Add User
                     </button>
@@ -276,7 +295,7 @@ const SettingsPage = () => {
               <label className="block text-[13px] font-medium text-on-surface-variant mb-1.5">Confirm New Password</label>
               <input type="password" value={pwForm.confirm} onChange={(e) => setPwForm((f) => ({ ...f, confirm: e.target.value }))} required className={inputCls} />
             </div>
-            <button type="submit" disabled={isPwLoading} className="w-fit px-4 h-9 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary-container transition-colors disabled:opacity-60 flex items-center gap-2">
+            <button type="submit" disabled={isPwLoading} className="w-fit px-4 h-9 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary/90 transition-colors disabled:opacity-60 flex items-center gap-2">
               {isPwLoading && <Loader2 size={14} className="animate-spin" />}
               Update Password
             </button>

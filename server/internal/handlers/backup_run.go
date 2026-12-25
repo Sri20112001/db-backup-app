@@ -58,8 +58,29 @@ func (h *BackupRunHandler) List(c *gin.Context) {
 
 	var runs []models.BackupRun
 	query.Preload("BackupJob").Limit(p.Limit).Offset(p.Offset).Find(&runs)
+	h.fillAgentNames(runs)
 
 	respondPaginated(c, asArray(runs), total, p)
+}
+
+func (h *BackupRunHandler) fillAgentNames(runs []models.BackupRun) {
+	ids := make([]uuid.UUID, 0, len(runs))
+	for _, r := range runs {
+		ids = append(ids, r.AgentID)
+	}
+	if len(ids) == 0 {
+		return
+	}
+	// Unscoped: history keeps naming agents that were removed later.
+	var agents []models.Agent
+	h.db.Unscoped().Select("id", "name").Where("id IN ?", ids).Find(&agents)
+	names := make(map[uuid.UUID]string, len(agents))
+	for _, a := range agents {
+		names[a.ID] = a.Name
+	}
+	for i := range runs {
+		runs[i].AgentName = names[runs[i].AgentID]
+	}
 }
 
 func (h *BackupRunHandler) Get(c *gin.Context) {

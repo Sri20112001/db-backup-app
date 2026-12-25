@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/backup-saas/server/internal/models"
 	"github.com/backup-saas/server/internal/realtime"
@@ -51,6 +52,36 @@ type createJobRequest struct {
 	SLATargetMinutes int                     `json:"sla_target_minutes"`
 	RPOTargetMinutes int                     `json:"rpo_target_minutes"`
 	RTOTargetMinutes int                     `json:"rto_target_minutes"`
+}
+
+// updateJobRequest is createJobRequest with the clearable fields as pointers,
+// so an omitted field (leave unchanged) can be told apart from an explicit
+// empty value (detach the policy, remove the schedule, drop the target).
+type updateJobRequest struct {
+	createJobRequest
+	PolicyID         *string `json:"policy_id"`
+	CronExpr         *string `json:"cron_expr"`
+	SLATargetMinutes *int    `json:"sla_target_minutes"`
+	RPOTargetMinutes *int    `json:"rpo_target_minutes"`
+	RTOTargetMinutes *int    `json:"rto_target_minutes"`
+}
+
+// validateSchedule rejects what the scheduler could not run. It skips an
+// expression it cannot parse, and treats an unknown timezone as UTC, so
+// without this check a typo saves fine and the backup never fires on time.
+func validateSchedule(cronExpr, timezone string) error {
+	if strings.TrimSpace(cronExpr) == "" {
+		return nil
+	}
+	if _, err := cronParser.Parse(cronExpr); err != nil {
+		return fmt.Errorf("invalid schedule: %v", err)
+	}
+	if timezone != "" {
+		if _, err := time.LoadLocation(timezone); err != nil {
+			return fmt.Errorf("unknown timezone %q", timezone)
+		}
+	}
+	return nil
 }
 
 // normalizeExportFormat validates the MongoDB export shape. Empty defaults
@@ -131,6 +162,15 @@ func (h *BackupJobHandler) List(c *gin.Context) {
 		Where("backup_jobs.organization_id = ?", orgID).
 		Group("source_type").Scan(&sourceRows)
 
+	// Jobs that need attention: the most recent run failed. A later success,
+	// or a retry in progress, takes the job out of this count.
+	var failedCount int64
+	h.db.Model(&models.BackupJob{}).
+		Where("backup_jobs.organization_id = ?", orgID).
+		Where("(SELECT r.status FROM backup_runs r WHERE r.backup_job_id = backup_jobs.id AND r.deleted_at IS NULL ORDER BY r.created_at DESC LIMIT 1) = ?",
+			models.RunFailed).
+		Count(&failedCount)
+
 	bySource := map[string]int64{}
 	for _, r := range sourceRows {
 		key := r.SourceType
@@ -149,6 +189,7 @@ func (h *BackupJobHandler) List(c *gin.Context) {
 			"total":     enabledCount + disabledCount,
 			"enabled":   enabledCount,
 			"disabled":  disabledCount,
+			"failed":    failedCount,
 			"by_source": bySource,
 		},
 	})
@@ -179,6 +220,10 @@ func (h *BackupJobHandler) Create(c *gin.Context) {
 	}
 	exportFormat, err := normalizeExportFormat(req.SourceType, req.ExportFormat)
 	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if err := validateSchedule(req.CronExpr, req.Timezone); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
@@ -256,14 +301,14 @@ func (h *BackupJobHandler) Create(c *gin.Context) {
 		return
 	}
 
-	if req.CronExpr != "" {
+	if strings.TrimSpace(req.CronExpr) != "" {
 		tz := req.Timezone
 		if tz == "" {
 			tz = "UTC"
 		}
 		h.db.Create(&models.BackupSchedule{
 			BackupJobID: job.ID,
-			CronExpr:    req.CronExpr,
+			CronExpr:    strings.TrimSpace(req.CronExpr),
 			Timezone:    tz,
 		})
 	}
@@ -305,10 +350,41 @@ func (h *BackupJobHandler) Update(c *gin.Context) {
 		return
 	}
 
-	var req createJobRequest
+	var req updateJobRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
+	}
+
+	agentID, err := uuid.Parse(req.AgentID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid agent_id"})
+		return
+	}
+	if agentID != job.AgentID {
+		var agent models.Agent
+		if err := h.db.Where("id = ? AND organization_id = ? AND revoked_at IS NULL", agentID, orgID).First(&agent).Error; err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "agent not found in this organization"})
+			return
+		}
+	}
+	storageID, err := uuid.Parse(req.StorageTargetID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid storage_target_id"})
+		return
+	}
+	if storageID != job.StorageTargetID {
+		var target models.StorageTarget
+		if err := h.db.Where("id = ? AND organization_id = ?", storageID, orgID).First(&target).Error; err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "storage target not found in this organization"})
+			return
+		}
+	}
+	if req.CronExpr != nil {
+		if err := validateSchedule(*req.CronExpr, req.Timezone); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
 	}
 
 	exportFormat, err := normalizeExportFormat(job.SourceType, req.ExportFormat)
@@ -318,23 +394,34 @@ func (h *BackupJobHandler) Update(c *gin.Context) {
 	}
 
 	updates := map[string]interface{}{
-		"name":               req.Name,
-		"source_path":        req.SourcePath,
-		"source_database":    req.SourceDatabase,
-		"include_patterns":   req.IncludePatterns,
-		"exclude_patterns":   req.ExcludePatterns,
-		"mode":               req.Mode,
-		"encrypted":          req.Encrypted,
-		"retention_days":     req.RetentionDays,
-		"export_format":      exportFormat,
-		"sla_target_minutes": req.SLATargetMinutes,
-		"rpo_target_minutes": req.RPOTargetMinutes,
-		"rto_target_minutes": req.RTOTargetMinutes,
+		"agent_id":          agentID,
+		"storage_target_id": storageID,
+		"name":              req.Name,
+		"source_path":       req.SourcePath,
+		"source_database":   req.SourceDatabase,
+		"include_patterns":  req.IncludePatterns,
+		"exclude_patterns":  req.ExcludePatterns,
+		"encrypted":         req.Encrypted,
+		"export_format":     exportFormat,
+	}
+	if req.Mode != "" {
+		updates["mode"] = req.Mode
+	}
+	if req.RetentionDays > 0 {
+		updates["retention_days"] = req.RetentionDays
+	}
+	if req.SLATargetMinutes != nil {
+		updates["sla_target_minutes"] = *req.SLATargetMinutes
+	}
+	if req.RPOTargetMinutes != nil {
+		updates["rpo_target_minutes"] = *req.RPOTargetMinutes
+	}
+	if req.RTOTargetMinutes != nil {
+		updates["rto_target_minutes"] = *req.RTOTargetMinutes
 	}
 
-	// Connection reassignment is optional; empty string leaves it unchanged,
-	// explicit null clears it (filesystem migration). Frontend sends
-	// connection_id only when the user picks one.
+	// Connection reassignment is optional; empty leaves it unchanged.
+	connID := job.ConnectionID
 	if strings.TrimSpace(req.ConnectionID) != "" {
 		parsed, err := uuid.Parse(req.ConnectionID)
 		if err != nil {
@@ -347,12 +434,26 @@ func (h *BackupJobHandler) Update(c *gin.Context) {
 			return
 		}
 		updates["connection_id"] = parsed
+		connID = &parsed
+	}
+	// Same rule as Create: a database job runs on its connection's agent.
+	// Only checked when one of the two moves, so an older job that already
+	// breaks the rule can still have its other settings edited.
+	connChanged := connID != nil && (job.ConnectionID == nil || *connID != *job.ConnectionID)
+	if connID != nil && isDatabaseSource(job.SourceType) && (connChanged || agentID != job.AgentID) {
+		var conn models.DatabaseConnection
+		if err := h.db.Where("id = ? AND organization_id = ?", *connID, orgID).First(&conn).Error; err == nil && conn.AgentID != agentID {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "connection belongs to a different agent; select the connection's agent"})
+			return
+		}
 	}
 
-	// Policy attach/change; empty leaves it unchanged. Detach happens via
-	// policy DELETE (which falls attached jobs back to inline settings).
-	if strings.TrimSpace(req.PolicyID) != "" {
-		parsed, err := uuid.Parse(req.PolicyID)
+	// Policy: omitted leaves it unchanged, "" detaches it (the job falls back
+	// to its own settings), an id attaches it.
+	if req.PolicyID != nil && strings.TrimSpace(*req.PolicyID) == "" {
+		updates["policy_id"] = nil
+	} else if req.PolicyID != nil {
+		parsed, err := uuid.Parse(*req.PolicyID)
 		if err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid policy_id"})
 			return
@@ -365,25 +466,43 @@ func (h *BackupJobHandler) Update(c *gin.Context) {
 		updates["policy_id"] = parsed
 	}
 
-	h.db.Model(&job).Updates(updates)
-
-	if req.CronExpr != "" {
+	err = h.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&models.BackupJob{}).Where("id = ?", job.ID).Updates(updates).Error; err != nil {
+			return err
+		}
+		if req.CronExpr == nil {
+			return nil
+		}
+		cronExpr := strings.TrimSpace(*req.CronExpr)
+		if cronExpr == "" {
+			// Hard delete: backup_job_id is unique, so a soft-deleted row
+			// would block scheduling this job again later.
+			return tx.Unscoped().Where("backup_job_id = ?", job.ID).Delete(&models.BackupSchedule{}).Error
+		}
 		tz := req.Timezone
 		if tz == "" {
 			tz = "UTC"
 		}
-		var sched models.BackupSchedule
-		h.db.Where("backup_job_id = ?", job.ID).First(&sched)
-		if sched.ID == uuid.Nil {
-			h.db.Create(&models.BackupSchedule{BackupJobID: job.ID, CronExpr: req.CronExpr, Timezone: tz})
-		} else {
-			h.db.Model(&sched).Updates(map[string]interface{}{"cron_expr": req.CronExpr, "timezone": tz})
+		res := tx.Model(&models.BackupSchedule{}).Where("backup_job_id = ?", job.ID).
+			Updates(map[string]interface{}{"cron_expr": cronExpr, "timezone": tz})
+		if res.Error != nil || res.RowsAffected > 0 {
+			return res.Error
 		}
+		return tx.Create(&models.BackupSchedule{BackupJobID: job.ID, CronExpr: cronExpr, Timezone: tz}).Error
+	})
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "update failed"})
+		return
 	}
 
-	h.db.Preload("Schedule").Preload("Policy").Preload("Agent").Preload("StorageTarget").Preload("Connection").First(&job, job.ID)
+	var updated models.BackupJob
+	if err := h.db.Preload("Schedule").Preload("Policy").Preload("Agent").Preload("StorageTarget").Preload("Connection").
+		First(&updated, job.ID).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "update failed"})
+		return
+	}
 	publishEntity(orgID.String(), realtime.TypeJobs, "updated", job.ID.String())
-	c.JSON(http.StatusOK, job)
+	c.JSON(http.StatusOK, updated)
 }
 
 // Delete soft-deletes a backup job belonging to the organization.

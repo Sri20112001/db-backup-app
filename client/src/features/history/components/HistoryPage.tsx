@@ -112,7 +112,7 @@ const HistoryPage = () => {
       r.backup_job?.name ?? '',
       r.status,
       r.source_type || r.backup_job?.source_type || '',
-      r.backup_job?.agent?.name ?? '',
+      r.agent_name ?? '',
       r.started_at,
       r.duration_seconds,
       r.bytes_read,
@@ -208,7 +208,7 @@ const HistoryPage = () => {
                 <th className="py-2.5 px-4 whitespace-nowrap" />
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#e9edff] text-[14px] text-on-surface">
+            <tbody className="divide-y divide-surface-variant text-[14px] text-on-surface">
               {isLoading ? (
                 [...Array(8)].map((_, i) => <SkeletonRow key={i} cols={9} />)
               ) : runs.length === 0 ? (
@@ -238,7 +238,7 @@ const HistoryPage = () => {
                       {run.source_type || run.backup_job?.source_type || '—'}
                     </span>
                   </td>
-                  <td className="py-3 px-4 font-mono text-[12px] text-on-surface-variant">{run.backup_job?.agent?.name ?? '—'}</td>
+                  <td className="py-3 px-4 font-mono text-[12px] text-on-surface-variant">{run.agent_name ?? '—'}</td>
                   <td className="py-3 px-4 text-[12px] text-on-surface-variant">{formatRelative(run.started_at)}</td>
                   <td className="py-3 px-4 font-mono text-[12px]">{formatDuration(run.duration_seconds)}</td>
                   <td className="py-3 px-4 font-mono text-[12px]">{formatBytes(run.bytes_read)}</td>

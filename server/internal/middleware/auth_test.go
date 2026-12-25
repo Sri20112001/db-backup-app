@@ -83,3 +83,14 @@ func probeAuth(t *testing.T, token string) (*httptest.ResponseRecorder, *gin.Con
 	Auth(testSecret)(c)
 	return w, c
 }
+
+func TestGenerateRefreshToken_UniqueWithinTheSameSecond(t *testing.T) {
+	a, errA := GenerateRefreshToken("u1", "secret", time.Hour)
+	b, errB := GenerateRefreshToken("u1", "secret", time.Hour)
+	if errA != nil || errB != nil {
+		t.Fatal(errA, errB)
+	}
+	if a == b {
+		t.Error("two refresh tokens for one user are identical")
+	}
+}

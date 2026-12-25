@@ -12,7 +12,13 @@ export interface RunPatch {
   checksum?: string
   error_message?: string
   storage_path?: string
+  started_at?: string
+  completed_at?: string
+  duration_seconds?: number
 }
+
+export const isRunFinished = (status?: string): boolean =>
+  status === 'COMPLETED' || status === 'FAILED' || status === 'CANCELLED'
 
 export interface IncomingEvent {
   type: 'run' | 'presence' | 'alert' | 'jobs' | 'restores' | 'agents' | 'log'
@@ -118,6 +124,9 @@ export const useRealtimeStore = create<RealtimeState>()((set, get) => ({
             checksum: str(p.checksum) || undefined,
             error_message: str(p.error_message) || undefined,
             storage_path: str(p.storage_path) || undefined,
+            started_at: str(p.started_at) || undefined,
+            completed_at: str(p.completed_at) || undefined,
+            duration_seconds: num(p.duration_seconds),
           },
         })
         return

@@ -9,7 +9,8 @@ import type {
   NotificationSettings, UserNotificationPrefs
 } from '../types'
 
-import { useAuthStore } from '../store/authStore'
+import { syncSessionFromStorage, useAuthStore } from '../store/authStore'
+import { withCrossTabLock } from '../utils/crossTabLock'
 
 import { API_BASE_URL as BASE, LOGIN_URL, REGISTER_URL } from '../CONSTANTS'
 
@@ -59,21 +60,34 @@ function forceLogout() {
 
 let refreshPromise: Promise<void> | null = null
 
-async function refreshAccessToken(): Promise<void> {
-  const rt = getRefreshToken()
-  if (!rt) throw new Error('no refresh token')
-  const res = await fetch(`${BASE}/auth/refresh`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ refresh_token: rt }),
+// staleToken is the access token the server just rejected. The lock keeps two
+// tabs from spending the same single-use refresh token, which the server
+// answers by revoking the whole session.
+function refreshAccessToken(staleToken: string): Promise<void> {
+  return withCrossTabLock('vaultguard-refresh', async () => {
+    syncSessionFromStorage()
+    const { accessToken, refreshToken: rt } = useAuthStore.getState()
+    if (accessToken && accessToken !== staleToken) return // another tab was faster
+    if (!rt) {
+      forceLogout()
+      throw new Error('session expired')
+    }
+    const res = await fetch(`${BASE}/auth/refresh`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh_token: rt }),
+    })
+    if (res.status === 400 || res.status === 401) {
+      forceLogout()
+      throw new Error('session expired')
+    }
+    // Anything else (restart, proxy error, rate limit) says nothing about the
+    // session, so keep it and let the next request try again.
+    if (!res.ok) throw new Error('The server is not available right now. Please try again in a moment.')
+    const data = await res.json()
+    const { user } = useAuthStore.getState()
+    useAuthStore.getState().setAuth(user!, data.access_token, data.refresh_token)
   })
-  if (!res.ok) {
-    forceLogout()
-    throw new Error('session expired')
-  }
-  const data = await res.json()
-  const { user } = useAuthStore.getState()
-  useAuthStore.getState().setAuth(user!, data.access_token, data.refresh_token)
 }
 
 async function request<T>(path: string, options: RequestInit = {}, retry = true): Promise<T> {
@@ -93,7 +107,7 @@ async function request<T>(path: string, options: RequestInit = {}, retry = true)
     if (!isAuthForm && token) {
       if (retry && getRefreshToken()) {
         if (!refreshPromise) {
-          refreshPromise = refreshAccessToken().finally(() => { refreshPromise = null })
+          refreshPromise = refreshAccessToken(token).finally(() => { refreshPromise = null })
         }
         await refreshPromise
         return request<T>(path, options, false)

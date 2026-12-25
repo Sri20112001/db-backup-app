@@ -21,8 +21,9 @@ const navItems = [
   { path: '/storage', icon: Database, label: 'Storage Targets' },
 ]
 
-const iconBtn =
-  'flex items-center justify-center w-9 h-9 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors focus:outline-none focus:ring-2 focus:ring-primary/20'
+const iconBtnBase =
+  'flex items-center justify-center w-9 h-9 rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-primary/20'
+const iconBtn = `${iconBtnBase} text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface`
 
 const AppHeader = () => {
   const { logout, user, currentOrg } = useAuthStore()
@@ -148,7 +149,7 @@ const AppHeader = () => {
               to="/settings"
               aria-label="Settings"
               className={({ isActive }) =>
-                `${iconBtn} ${isActive ? 'bg-primary text-on-primary' : ''}`
+                isActive ? `${iconBtnBase} bg-primary text-on-primary` : iconBtn
               }
             >
               <Settings size={17} />

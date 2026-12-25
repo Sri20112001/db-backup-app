@@ -8,6 +8,7 @@ import { Page, PageHeader } from '@/components/Page'
 import { formatDate, formatRelative } from '@/utils/format'
 import type { RestoreStatus } from '@/types'
 import { RESTORE_PER_PAGE, useRestores } from '../hooks/useRestores'
+import { usePermissions } from '@/hooks/usePermissions'
 import RestoreWizardModal from './RestoreWizardModal'
 
 const RESTORE_STATUS_FILTERS: { label: string; value: RestoreStatus | '' }[] = [
@@ -19,6 +20,7 @@ const RESTORE_STATUS_FILTERS: { label: string; value: RestoreStatus | '' }[] = [
 ]
 
 const RestoresPage = () => {
+  const { canOperate } = usePermissions()
   const {
     restores,
     isLoading,
@@ -53,14 +55,16 @@ const RestoresPage = () => {
         title="Restores"
         description="Restore data from backup recovery points"
         actions={
-          <button
-            type="button"
-            onClick={() => void openWizard()}
-            className="flex items-center gap-2 px-4 h-9 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary-container transition-colors shadow-sm"
-          >
-            <RotateCcw size={16} />
-            New Restore
-          </button>
+          canOperate && (
+            <button
+              type="button"
+              onClick={() => void openWizard()}
+              className="flex items-center gap-2 px-4 h-9 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary/90 transition-colors shadow-sm"
+            >
+              <RotateCcw size={16} />
+              New Restore
+            </button>
+          )
         }
       />
 
@@ -110,13 +114,15 @@ const RestoresPage = () => {
           title="No restore jobs"
           description="Restore jobs will appear here once you initiate a restore from a recovery point."
           action={
-            <button
-              type="button"
-              onClick={() => void openWizard()}
-              className="px-4 h-9 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary-container transition-colors"
-            >
-              Start First Restore
-            </button>
+            canOperate && (
+              <button
+                type="button"
+                onClick={() => void openWizard()}
+                className="px-4 h-9 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary/90 transition-colors"
+              >
+                Start First Restore
+              </button>
+            )
           }
         />
       ) : (

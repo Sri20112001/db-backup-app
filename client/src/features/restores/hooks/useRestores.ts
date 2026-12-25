@@ -94,6 +94,7 @@ export function useRestores() {
         agentApi.list(currentOrg.id, { limit: 200 }),
         connectionsApi.list(currentOrg.id, { limit: 200 }),
       ])
+      setForm(INITIAL_FORM)
       setRecentRuns(runs.data)
       setAgents(ags.data)
       setConnections(conns.data)
@@ -105,21 +106,32 @@ export function useRestores() {
   }
 
   const selectRun = (run: BackupRun) => {
-    const connAgent = run.backup_job?.agent_id
-    setForm((f) => ({ ...f, backup_run_id: run.id, agent_id: connAgent || f.agent_id }))
+    // Database restores must run on the connection's agent. Files default to
+    // the agent that made the backup, which for local storage also holds it.
+    const connection = connections.find((c) => c.id === run.backup_job?.connection_id)
+    setForm((f) => ({
+      ...f,
+      backup_run_id: run.id,
+      agent_id: connection?.agent_id ?? run.agent_id,
+    }))
   }
 
   const handleCreate = async () => {
     if (!currentOrg) return
     setIsSubmitting(true)
     try {
-      await restoreApi.create(currentOrg.id, { ...form, confirmed: true })
+      await restoreApi.create(currentOrg.id, {
+        ...form,
+        destination_path: form.destination_path.trim(),
+        target_database: form.target_database.trim(),
+        confirmed: true,
+      })
       addToast('success', 'Restore job started')
       setShowWizard(false)
       setForm(INITIAL_FORM)
       loadRestores()
-    } catch {
-      addToast('error', 'Failed to start restore')
+    } catch (err: unknown) {
+      addToast('error', err instanceof Error ? err.message : 'Failed to start restore')
     } finally {
       setIsSubmitting(false)
     }

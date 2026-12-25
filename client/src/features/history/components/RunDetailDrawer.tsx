@@ -2,14 +2,21 @@ import { useEffect, useState } from 'react'
 import { runApi } from '@/services/api'
 import { useAuthStore } from '@/store/authStore'
 import { useUIStore } from '@/store/uiStore'
+import { usePermissions } from '@/hooks/usePermissions'
 import type { BackupRun, BackupArtifact } from '@/types'
 import StatusBadge from '@/components/StatusBadge'
 import { formatBytes, formatDuration, formatDate, truncate } from '@/utils/format'
 import { X, Check, Loader2, ShieldCheck, Terminal } from 'lucide-react'
 import normalizeWindowsPath from '../../../utils/normalizeWindowsPath';
-import { useRealtimeStore, mergeRunPatch } from '@/store/realtimeStore'
+import { runSteps, type RunStep } from '@/utils/runSteps'
+import { isRunFinished, mergeRunPatch, useRealtimeStore } from '@/store/realtimeStore'
 
-const STATUSES = ['PENDING', 'RUNNING', 'UPLOADING', 'VERIFYING', 'COMPLETED']
+const STEP_CLASSES: Record<RunStep['state'], string> = {
+  done: 'bg-primary text-on-primary',
+  active: 'bg-primary text-on-primary',
+  stopped: 'bg-error text-on-primary',
+  waiting: 'bg-surface-container-high text-on-surface-variant',
+}
 
 // Stable empty array: selectors must return cached references, never fresh
 // literals, or useSyncExternalStore loops forever.
@@ -18,6 +25,7 @@ const EMPTY_LINES: string[] = []
 const RunDetailDrawer = ({ runId }: { runId: string }) => {
   const { currentOrg } = useAuthStore()
   const { closeRunDetail, addToast } = useUIStore()
+  const { canOperate } = usePermissions()
   const [run, setRun] = useState<BackupRun | null>(null)
   const [artifacts, setArtifacts] = useState<BackupArtifact[]>([])
   const [isLoading, setIsLoading] = useState(true)
@@ -52,10 +60,10 @@ const RunDetailDrawer = ({ runId }: { runId: string }) => {
     if (!currentOrg || !run) return
     try {
       await runApi.cancel(currentOrg.id, run.id)
-      addToast('success', 'Backup cancelled')
+      addToast('success', run.status === 'PENDING' ? 'Backup cancelled' : 'Cancelling — the agent stops at the next safe point')
       closeRunDetail()
-    } catch {
-      addToast('error', 'Failed to cancel backup')
+    } catch (err: unknown) {
+      addToast('error', err instanceof Error ? err.message : 'Failed to cancel backup')
     }
   }
 
@@ -74,7 +82,7 @@ const RunDetailDrawer = ({ runId }: { runId: string }) => {
     }
   }
 
-  const currentStep = run ? STATUSES.indexOf(run.status) : -1
+  const steps = run ? runSteps(run) : []
 
   return (
     <div className="fixed inset-0 z-[100] flex justify-end">
@@ -93,36 +101,27 @@ const RunDetailDrawer = ({ runId }: { runId: string }) => {
 
         {isLoading ? (
           <div className="flex-1 flex items-center justify-center">
-            <Loader2 size={32} className="text-[#c3c6d7] animate-spin" />
+            <Loader2 size={32} className="text-on-surface-variant animate-spin" />
           </div>
         ) : run ? (
           <div className="flex flex-col gap-5 p-5">
             {/* Status timeline */}
             <div className="flex items-center gap-1">
-              {STATUSES.map((s, i) => {
-                const done = i < currentStep
-                const active = i === currentStep
-                const failed = run.status === 'FAILED' && i === currentStep
-                const cancelled = run.status === 'CANCELLED' && i === currentStep
-                return (
-                  <div key={s} className="flex items-center flex-1">
-                    <div className="flex flex-col items-center flex-1">
-                      <div className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold transition-colors ${
-                        done ? 'bg-primary text-on-primary' :
-                        active && (failed || cancelled) ? 'bg-error text-on-primary' :
-                        active ? 'bg-primary text-on-primary' :
-                        'bg-surface-container-high text-on-surface-variant'
-                      }`}>
-                        {done ? <Check size={12} /> : i + 1}
-                      </div>
-                      <span className="text-[10px] text-on-surface-variant mt-1 text-center leading-tight">{s}</span>
+              {steps.map((step, i) => (
+                <div key={step.label} className="flex items-center flex-1">
+                  <div className="flex flex-col items-center flex-1">
+                    <div className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold transition-colors ${STEP_CLASSES[step.state]}`}>
+                      {step.state === 'done' ? <Check size={12} /> : step.state === 'stopped' ? <X size={12} /> : i + 1}
                     </div>
-                    {i < STATUSES.length - 1 && (
-                      <div className={`h-0.5 flex-1 mx-1 ${done ? 'bg-primary' : 'bg-surface-container-high'}`} />
-                    )}
+                    <span className={`text-[10px] mt-1 text-center leading-tight ${step.state === 'stopped' ? 'text-error font-semibold' : 'text-on-surface-variant'}`}>
+                      {step.label}
+                    </span>
                   </div>
-                )
-              })}
+                  {i < steps.length - 1 && (
+                    <div className={`h-0.5 flex-1 mx-1 ${step.state === 'done' ? 'bg-primary' : 'bg-surface-container-high'}`} />
+                  )}
+                </div>
+              ))}
             </div>
 
             {/* Metrics */}
@@ -225,7 +224,7 @@ const RunDetailDrawer = ({ runId }: { runId: string }) => {
             )}
 
             {/* Cancel action */}
-            {(run.status === 'RUNNING' || run.status === 'UPLOADING') && (
+            {canOperate && !isRunFinished(run.status) && (
               <button
                 type="button"
                 onClick={handleCancel}
@@ -236,7 +235,7 @@ const RunDetailDrawer = ({ runId }: { runId: string }) => {
             )}
 
             {/* Verify action */}
-            {run.status === 'COMPLETED' && (
+            {canOperate && run.status === 'COMPLETED' && (
               <div className="flex flex-col gap-2">
                 <button
                   type="button"

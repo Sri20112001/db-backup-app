@@ -74,21 +74,30 @@ func asArray[T any](s []T) []T {
 // publishRun broadcasts a backup-run change to dashboards of the run's org.
 // Nil-hub safe (see realtime.DefaultHub).
 func publishRun(run models.BackupRun, status models.BackupRunStatus, bytesRead, bytesCompressed, bytesUploaded int64, checksum, errorMessage, storagePath string) {
+	payload := map[string]interface{}{
+		"id":               run.ID.String(),
+		"backup_job_id":    run.BackupJobID.String(),
+		"agent_id":         run.AgentID.String(),
+		"organization_id":  run.OrganizationID.String(),
+		"status":           string(status),
+		"bytes_read":       bytesRead,
+		"bytes_compressed": bytesCompressed,
+		"bytes_uploaded":   bytesUploaded,
+		"checksum":         checksum,
+		"error_message":    errorMessage,
+		"storage_path":     storagePath,
+	}
+	// Timing travels with the event so live rows show it without a refetch.
+	if run.StartedAt != nil {
+		payload["started_at"] = run.StartedAt
+	}
+	if run.CompletedAt != nil {
+		payload["completed_at"] = run.CompletedAt
+		payload["duration_seconds"] = run.DurationSeconds
+	}
 	realtime.Publish(realtime.DefaultHub, run.OrganizationID.String(), realtime.Event{
-		Type: realtime.TypeRun,
-		Payload: map[string]interface{}{
-			"id":               run.ID.String(),
-			"backup_job_id":    run.BackupJobID.String(),
-			"agent_id":         run.AgentID.String(),
-			"organization_id":  run.OrganizationID.String(),
-			"status":           string(status),
-			"bytes_read":       bytesRead,
-			"bytes_compressed": bytesCompressed,
-			"bytes_uploaded":   bytesUploaded,
-			"checksum":         checksum,
-			"error_message":    errorMessage,
-			"storage_path":     storagePath,
-		},
+		Type:    realtime.TypeRun,
+		Payload: payload,
 	})
 }
 

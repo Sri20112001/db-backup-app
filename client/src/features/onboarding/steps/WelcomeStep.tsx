@@ -39,7 +39,7 @@ const WelcomeStep = ({ onStart, onSkip }: WelcomeStepProps) => (
       <button
         type="button"
         onClick={onStart}
-        className="flex items-center gap-2 px-5 h-10 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary-container transition-colors"
+        className="flex items-center gap-2 px-5 h-10 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary/90 transition-colors"
       >
         Get started
         <ArrowRight size={16} />

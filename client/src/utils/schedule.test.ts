@@ -114,6 +114,23 @@ describe('cronIssue', () => {
     expect(cronIssue('0 2 * *')).toMatch(/5 fields/)
     expect(cronIssue('0 2 * * * *')).toMatch(/5 fields/)
   })
+
+  it('accepts everything the server parser accepts', () => {
+    for (const cron of ['*/15 9-17 * * 1-5', '0,30 2 1,15 JAN-mar MON', '5/10 ? ? * *', '@every 1h30m', '@yearly']) {
+      expect(cronIssue(cron), cron).toBeNull()
+    }
+  })
+
+  it('rejects values the scheduler would silently skip', () => {
+    expect(cronIssue('99 99 * * *')).toMatch(/minute/)
+    expect(cronIssue('0 24 * * *')).toMatch(/hour/)
+    expect(cronIssue('0 0 0 * *')).toMatch(/day-of-month/)
+    expect(cronIssue('0 0 * 13 *')).toMatch(/month/)
+    expect(cronIssue('0 0 * * 7')).toMatch(/0 is Sunday/)
+    for (const cron of ['*/0 * * * *', '5-1 * * * *', '1- * * * *', 'a b c d e', '1,,2 * * * *', '@reboot', '@every soon']) {
+      expect(cronIssue(cron), cron).not.toBeNull()
+    }
+  })
 })
 
 describe('formatTime12', () => {

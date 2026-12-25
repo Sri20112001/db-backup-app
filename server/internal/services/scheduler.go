@@ -2,6 +2,7 @@ package services
 
 import (
 	"time"
+	_ "time/tzdata" // Windows and slim containers ship no timezone database
 
 	"github.com/backup-saas/server/internal/models"
 	pb "github.com/backup-saas/server/proto/agentpb"

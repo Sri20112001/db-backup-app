@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { notificationApi } from '@/services/api'
 import { useAuthStore } from '@/store/authStore'
 import { useUIStore } from '@/store/uiStore'
+import { usePermissions } from '@/hooks/usePermissions'
 import type { NotificationSettings, AlertSeverity, UserNotificationPrefs } from '@/types'
 import { Loader2, Send, Webhook, Moon, Gauge, Mail } from 'lucide-react'
 
@@ -10,6 +11,7 @@ const SEVERITIES: AlertSeverity[] = ['info', 'warning', 'critical']
 const NotificationsSection = () => {
   const { currentOrg } = useAuthStore()
   const { addToast } = useUIStore()
+  const { canAdmin } = usePermissions()
   const [settings, setSettings] = useState<NotificationSettings | null>(null)
   const [prefs, setPrefs] = useState<UserNotificationPrefs | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -116,7 +118,7 @@ const NotificationsSection = () => {
         <button
           type="button"
           onClick={load}
-          className="px-4 h-9 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary-container transition-colors"
+          className="px-4 h-9 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary/90 transition-colors"
         >
           Retry
         </button>
@@ -133,6 +135,11 @@ const NotificationsSection = () => {
           <h2 className="text-[14px] font-semibold text-on-surface">Alert Delivery</h2>
         </div>
 
+        {!canAdmin && (
+          <p className="text-[12px] text-on-surface-variant -mt-2">Only owners and admins can change these settings.</p>
+        )}
+
+        <fieldset disabled={!canAdmin} className="contents">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <div>
             <label className={labelCls}>Webhook URL</label>
@@ -232,7 +239,7 @@ const NotificationsSection = () => {
               />
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          {canAdmin && <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={handleTestEmail}
@@ -245,13 +252,14 @@ const NotificationsSection = () => {
             <button
               type="submit"
               disabled={isSaving}
-              className="flex items-center gap-1.5 px-4 h-9 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary-container transition-colors disabled:opacity-60"
+              className="flex items-center gap-1.5 px-4 h-9 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary/90 transition-colors disabled:opacity-60"
             >
               {isSaving && <Loader2 size={14} className="animate-spin" />}
               Save
             </button>
-          </div>
+          </div>}
         </div>
+        </fieldset>
       </form>
 
       {/* Per-user prefs */}

@@ -187,7 +187,9 @@ func (h *AuthHandler) Refresh(c *gin.Context) {
 		if txErr == gorm.ErrRecordNotFound {
 			c.JSON(http.StatusUnauthorized, gin.H{"error": "session invalidated — please log in again"})
 		} else {
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "refresh token not found or expired"})
+			// Not the caller's fault (e.g. the database is unreachable): a 401
+			// here would make the dashboard throw away a valid session.
+			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "could not refresh the session, please try again"})
 		}
 		return
 	}
@@ -284,7 +286,9 @@ func (h *AuthHandler) ChangePassword(c *gin.Context) {
 	}
 
 	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(req.CurrentPassword)); err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "current password is incorrect"})
+		// 400, not 401: the session itself is fine, and clients treat 401 as
+		// an expired session.
+		c.JSON(http.StatusBadRequest, gin.H{"error": "current password is incorrect"})
 		return
 	}
 

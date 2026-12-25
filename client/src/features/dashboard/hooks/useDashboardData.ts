@@ -105,8 +105,8 @@ export function useDashboardData() {
     try {
       await jobApi.runNow(currentOrg.id, jobId)
       addToast('success', `${jobName} started`)
-    } catch {
-      addToast('error', 'Failed to start backup')
+    } catch (err: unknown) {
+      addToast('error', err instanceof Error ? err.message : 'Failed to start backup')
     }
   }
 

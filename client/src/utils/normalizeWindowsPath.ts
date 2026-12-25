@@ -1,12 +1,17 @@
 /**
- * Normalizes any Windows path string into clean, single-backslash Windows format.
+ * Normalizes a Windows path string into clean, single-backslash Windows format.
  * Correctly preserves UNC network roots (\\server\share) and drive roots (C:\).
+ * Anything that is not a Windows path (a Linux path, a bucket name, an S3 key)
+ * is returned as is.
  */
 const normalizeWindowsPath = (rawPath: string): string => {
   if (!rawPath || typeof rawPath !== 'string') return ''
 
   // 1. Trim whitespace
   let p = rawPath.trim()
+
+  const isWindows = /^[a-zA-Z]:/.test(p) || p.startsWith('//') || p.includes('\\')
+  if (!isWindows || /^\/(?!\/)/.test(p)) return p
 
   // 2. Convert all forward slashes to backslashes
   p = p.replace(/\//g, '\\')

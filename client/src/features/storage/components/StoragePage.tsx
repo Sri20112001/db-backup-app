@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { storageApi } from '@/services/api'
 import { useAuthStore } from '@/store/authStore'
 import { useUIStore } from '@/store/uiStore'
+import { usePermissions } from '@/hooks/usePermissions'
 import type { StorageTarget, StorageType } from '@/types'
 import EmptyState from '@/components/EmptyState'
 import Pagination from '@/components/Pagination'
@@ -28,6 +29,7 @@ const typeBg: Record<StorageType, string> = { S3: 'bg-primary-container', LOCAL:
 const StoragePage = () => {
   const { currentOrg } = useAuthStore()
   const { addToast } = useUIStore()
+  const { canOperate, canAdmin } = usePermissions()
   const [targets, setTargets] = useState<StorageTarget[]>([])
   const [search, setSearch] = useState('')
   const [typeFilter, setTypeFilter] = useState<StorageType | ''>('')
@@ -88,7 +90,7 @@ const StoragePage = () => {
       addToast('success', `${data.name} added`)
       setShowAdd(false)
       loadTargets()
-    } catch { addToast('error', 'Failed to add storage target') }
+    } catch (err: unknown) { addToast('error', err instanceof Error ? err.message : 'Failed to add storage target') }
     finally { setIsSubmitting(false) }
   }
 
@@ -99,7 +101,7 @@ const StoragePage = () => {
       addToast('success', 'Storage target removed')
       setDeleteId(null)
       loadTargets()
-    } catch { addToast('error', 'Failed to delete') }
+    } catch (err: unknown) { addToast('error', err instanceof Error ? err.message : 'Failed to delete') }
   }
 
   return (
@@ -108,10 +110,12 @@ const StoragePage = () => {
         title="Storage Targets"
         description="Configure where backup data is stored"
         actions={
-          <button type="button" onClick={() => setShowAdd(true)} className="flex items-center gap-2 px-4 h-9 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary-container transition-colors shadow-sm">
-            <Plus size={16} />
-            Add Storage
-          </button>
+          canAdmin && (
+            <button type="button" onClick={() => setShowAdd(true)} className="flex items-center gap-2 px-4 h-9 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary/90 transition-colors shadow-sm">
+              <Plus size={16} />
+              Add Storage
+            </button>
+          )
         }
       />
 
@@ -155,7 +159,7 @@ const StoragePage = () => {
         </div>
       ) : filtered.length === 0 ? (
         <EmptyState icon={Database} title="No storage targets" description="Add your first storage target to start saving backups."
-          action={<button type="button" onClick={() => setShowAdd(true)} className="px-4 h-9 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary-container transition-colors">+ Add Storage</button>}
+          action={canAdmin && <button type="button" onClick={() => setShowAdd(true)} className="px-4 h-9 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary/90 transition-colors">+ Add Storage</button>}
         />
       ) : (
         <div className="flex-1 min-h-0 overflow-y-auto grid grid-cols-1 md:grid-cols-3 gap-4 content-start pr-0.5">
@@ -177,7 +181,7 @@ const StoragePage = () => {
                   {t.type === 'S3' && t.endpoint && <p className="font-mono text-[11px] text-on-surface-variant truncate">{t.endpoint}{t.use_path_style ? ' · path-style' : ''}</p>}
                 </div>
                 {result && (
-                  <div className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12px] font-medium ${result.ok ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'}`}>
+                  <div className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12px] font-medium ${result.ok ? 'bg-success-container text-on-success-container' : 'bg-error-container text-on-error-container'}`}>
                     {result.ok ? <CheckCircle2 size={14} /> : <XCircle size={14} />}
                     <span className="truncate">{result.detail}</span>
                   </div>
@@ -188,7 +192,7 @@ const StoragePage = () => {
                     <span>{t.type === 'S3' ? (t.has_credentials ? 'Credentials encrypted' : 'No credentials stored') : 'No credentials needed'}</span>
                   </div>
                   <div className="flex items-center gap-1">
-                    {t.type === 'S3' && (
+                    {canOperate && t.type === 'S3' && (
                       <button
                         type="button"
                         onClick={() => handleTest(t.id)}
@@ -200,9 +204,11 @@ const StoragePage = () => {
                         Test
                       </button>
                     )}
-                    <button type="button" onClick={() => setDeleteId(t.id)} className="p-1.5 rounded-lg text-on-surface-variant hover:text-error hover:bg-error-container/30 transition-colors">
-                      <Trash2 size={16} />
-                    </button>
+                    {canAdmin && (
+                      <button type="button" onClick={() => setDeleteId(t.id)} className="p-1.5 rounded-lg text-on-surface-variant hover:text-error hover:bg-error-container/30 transition-colors">
+                        <Trash2 size={16} />
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>

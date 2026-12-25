@@ -58,6 +58,9 @@ type BackupRun struct {
 	// The server never sees plaintext backup data, only the wrapped key.
 	DataKeyEncrypted string         `json:"-"`
 	BackupJob       BackupJob       `gorm:"foreignKey:BackupJobID" json:"backup_job,omitempty"`
+	// AgentName is the agent that ran this backup, filled for list responses.
+	// The job may have been moved to another agent since.
+	AgentName string `gorm:"-" json:"agent_name,omitempty"`
 }
 
 // CanTransition returns true if moving from → to is a valid state transition.

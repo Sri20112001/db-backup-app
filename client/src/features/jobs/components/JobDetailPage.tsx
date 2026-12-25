@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom'
 import { jobApi, runApi } from '@/services/api'
 import { useAuthStore } from '@/store/authStore'
 import { useUIStore } from '@/store/uiStore'
+import { usePermissions } from '@/hooks/usePermissions'
 import type { BackupJob, BackupRun, BackupRunStatus } from '@/types'
 import SortableTh from '@/components/ui/SortableTh'
 import type { SortDir } from '@/hooks/useSort'
@@ -24,6 +25,7 @@ const JobDetailPage = () => {
   const { currentOrg } = useAuthStore()
   const { addToast, openRunDetail, runDetailId } = useUIStore()
   const navigate = useNavigate()
+  const { canOperate, canAdmin } = usePermissions()
   const [job, setJob] = useState<BackupJob | null>(null)
   const [runs, setRuns] = useState<BackupRun[]>([])
   const [total, setTotal] = useState(0)
@@ -87,7 +89,7 @@ const JobDetailPage = () => {
       await jobApi.runNow(currentOrg.id, job.id)
       addToast('success', `${job.name} started`)
       loadData()
-    } catch { addToast('error', 'Failed to start backup') }
+    } catch (err: unknown) { addToast('error', err instanceof Error ? err.message : 'Failed to start backup') }
   }
 
   const handleToggle = async () => {
@@ -97,7 +99,7 @@ const JobDetailPage = () => {
       else await jobApi.enable(currentOrg.id, job.id)
       addToast('success', `Job ${job.enabled ? 'disabled' : 'enabled'}`)
       loadData()
-    } catch { addToast('error', 'Failed to update job') }
+    } catch (err: unknown) { addToast('error', err instanceof Error ? err.message : 'Failed to update job') }
   }
 
   const handleDelete = async () => {
@@ -106,7 +108,7 @@ const JobDetailPage = () => {
       await jobApi.delete(currentOrg.id, job.id)
       addToast('success', 'Job deleted')
       navigate('/jobs')
-    } catch { addToast('error', 'Failed to delete job') }
+    } catch (err: unknown) { addToast('error', err instanceof Error ? err.message : 'Failed to delete job') }
   }
 
   const totalPages = Math.ceil(total / limit)
@@ -114,7 +116,7 @@ const JobDetailPage = () => {
   if (isLoading && !job) {
     return (
       <div className="flex items-center justify-center h-64">
-        <Loader2 size={32} className="text-[#c3c6d7] animate-spin" />
+        <Loader2 size={32} className="text-outline animate-spin" />
       </div>
     )
   }
@@ -156,28 +158,36 @@ const JobDetailPage = () => {
             </div>
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          <label className="relative inline-flex items-center cursor-pointer">
-            <input type="checkbox" checked={job.enabled} onChange={handleToggle} className="sr-only peer" />
-            <div className="w-9 h-5 bg-surface-variant peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-surface-container-lowest after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-primary" />
-          </label>
-          <Action3DButton onClick={handleRunNow}>
-            <Play size={16} />
-            Run Now
-          </Action3DButton>
-          <button
-            type="button"
-            onClick={() => setShowEdit(true)}
-            className="px-3 h-9 rounded-lg bg-surface-container-lowest border border-surface-variant text-on-surface text-[13px] font-medium hover:bg-surface-container-low transition-colors"
-          >
-            Edit
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowDelete(true)}
-            className="px-3 h-9 rounded-lg bg-surface-container-lowest border border-error text-error text-[13px] font-medium hover:bg-error-container transition-colors"
-          >
-            Delete
-          </button>
+          {canAdmin && (
+            <label className="relative inline-flex items-center cursor-pointer">
+              <input type="checkbox" checked={job.enabled} onChange={handleToggle} className="sr-only peer" />
+              <div className="w-9 h-5 bg-surface-variant peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-surface-container-lowest after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-primary" />
+            </label>
+          )}
+          {canOperate && (
+            <Action3DButton onClick={handleRunNow}>
+              <Play size={16} />
+              Run Now
+            </Action3DButton>
+          )}
+          {canOperate && (
+            <button
+              type="button"
+              onClick={() => setShowEdit(true)}
+              className="px-3 h-9 rounded-lg bg-surface-container-lowest border border-surface-variant text-on-surface text-[13px] font-medium hover:bg-surface-container-low transition-colors"
+            >
+              Edit
+            </button>
+          )}
+          {canAdmin && (
+            <button
+              type="button"
+              onClick={() => setShowDelete(true)}
+              className="px-3 h-9 rounded-lg bg-surface-container-lowest border border-error text-error text-[13px] font-medium hover:bg-error-container transition-colors"
+            >
+              Delete
+            </button>
+          )}
         </div>
       </div>
 
@@ -218,7 +228,7 @@ const JobDetailPage = () => {
                     <th className="py-2.5 px-4" />
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#e9edff] text-[14px] text-on-surface">
+                <tbody className="divide-y divide-surface-variant text-[14px] text-on-surface">
                   {isLoading ? (
                     [...Array(5)].map((_, i) => <SkeletonRow key={i} cols={7} />)
                   ) : runs.map((run) => (
