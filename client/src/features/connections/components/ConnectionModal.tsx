@@ -22,6 +22,16 @@ interface DetectedInstance {
   source: string
 }
 
+type ConnectionTarget = Pick<DatabaseConnection, 'type' | 'agent_id' | 'host' | 'port' | 'username'>
+
+// True when the form still points at the server that is already saved.
+const matchesSaved = (f: ConnectionTarget, saved: DatabaseConnection): boolean =>
+  f.type === saved.type &&
+  f.agent_id === saved.agent_id &&
+  f.host.trim() === saved.host &&
+  Number(f.port) === saved.port &&
+  f.username.trim() === saved.username
+
 interface Props {
   agents: Agent[]
   editing: DatabaseConnection | null
@@ -55,7 +65,14 @@ const ConnectionModal = ({ agents, editing, onClose, onSaved }: Props) => {
 
   type FormState = typeof form
 
-  const update = (k: string, v: unknown) => setForm((f) => ({ ...f, [k]: v }))
+  const update = (k: string, v: unknown) => {
+    setForm((f) => ({ ...f, [k]: v }))
+    // A result only holds for the values that were tested.
+    if (k !== 'name') {
+      setTestOk(null)
+      setTestError('')
+    }
+  }
   const changeType = (t: ConnectionType) => {
     setForm((f) => ({
       ...f,
@@ -127,6 +144,11 @@ const ConnectionModal = ({ agents, editing, onClose, onSaved }: Props) => {
       // Editing without re-entering the password: verify via the server's
       // stored credential instead of the loopback helper.
       if (editing && !f.password) {
+        // The stored credential only proves the saved settings. Reporting
+        // "Connected" for edited ones would be about a different server.
+        if (!matchesSaved(f, editing)) {
+          throw new Error('Re-enter the password to test the changed settings.')
+        }
         if (!currentOrg) throw new Error('No organization.')
         const res = await connectionsApi.test(currentOrg.id, editing.id)
         if (res.status !== 'ok') throw new Error(res.error || 'Connection failed.')

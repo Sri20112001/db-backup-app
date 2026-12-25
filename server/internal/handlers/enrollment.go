@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -23,6 +24,9 @@ var (
 	errAgentRevoked  = errors.New("agent revoked")
 	errTokenConsumed = errors.New("token consumed")
 )
+
+// placeholderAgentName matches the name minted when the operator left it blank.
+var placeholderAgentName = regexp.MustCompile(`^pending-[0-9a-f]{8}$`)
 
 // EnrollmentHandler implements the agent lifecycle milestone: one-time
 // enrollment tokens, enrollment, heartbeat, and revocation. Permanent agent
@@ -173,9 +177,9 @@ func (h *EnrollmentHandler) Enroll(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "token generation failed"})
 		return
 	}
-	name := strings.TrimSpace(req.MachineName)
-	if name == "" {
-		name = strings.TrimSpace(req.Hostname)
+	hostname := strings.TrimSpace(req.MachineName)
+	if hostname == "" {
+		hostname = strings.TrimSpace(req.Hostname)
 	}
 	now := time.Now()
 	err = h.db.Transaction(func(tx *gorm.DB) error {
@@ -198,6 +202,12 @@ func (h *EnrollmentHandler) Enroll(c *gin.Context) {
 		if agent.RevokedAt != nil {
 			return errAgentRevoked
 		}
+		// Keep the name the operator typed; the hostname only replaces the
+		// generated placeholder.
+		name := agent.Name
+		if hostname != "" && (name == "" || placeholderAgentName.MatchString(name)) {
+			name = hostname
+		}
 		if err := tx.Model(&agent).Updates(map[string]interface{}{
 			"name":             name,
 			"machine_name":     strings.TrimSpace(req.MachineName),
@@ -215,7 +225,7 @@ func (h *EnrollmentHandler) Enroll(c *gin.Context) {
 		machine := models.Machine{
 			OrganizationID: agent.OrganizationID,
 			AgentID:        agent.ID,
-			Hostname:       name,
+			Hostname:       hostname,
 			OS:             req.OS,
 			IPAddress:      req.IPAddress,
 		}

@@ -32,7 +32,7 @@ export default function WizardReviewStep({
       : []),
     {
       label: 'Schedule',
-      value: policyGoverns('schedule') && selectedPolicy ? selectedPolicy.cron_expr : form.cron_expr,
+      value: policyGoverns('schedule') && selectedPolicy ? selectedPolicy.cron_expr : form.cron_expr || 'Manual (no schedule)',
       mono: true,
     },
     {

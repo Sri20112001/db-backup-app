@@ -8,7 +8,8 @@ interface Props {
 
 const NewJobModal = ({ onClose, onSaved }: Props) => {
   return (
-    <Modal isOpen onClose={onClose} title="Create Backup Job" size="3xl">
+    // A stray click or Escape must not throw away a half-filled wizard.
+    <Modal isOpen onClose={onClose} title="Create Backup Job" size="3xl" closeOnBackdrop={false} closeOnEscape={false}>
       <JobWizard onClose={onClose} onSaved={onSaved} />
     </Modal>
   )

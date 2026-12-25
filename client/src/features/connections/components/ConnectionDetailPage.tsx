@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { usePermissions } from '@/hooks/usePermissions'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   Pencil,
@@ -26,6 +27,7 @@ import ConnectionModal from './ConnectionModal'
 // Full-page connection detail: database explorer and spec sheets, reachable
 // by URL and back-button friendly.
 const ConnectionDetailPage = () => {
+  const { canOperate } = usePermissions()
   const { id = '' } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const [showEdit, setShowEdit] = useState(false)
@@ -86,7 +88,7 @@ const ConnectionDetailPage = () => {
             <button
               type="button"
               onClick={() => navigate('/connections')}
-              className="px-4 h-9 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary-container transition-colors"
+              className="px-4 h-9 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary/90 transition-colors"
             >
               Back to connections
             </button>
@@ -138,13 +140,15 @@ const ConnectionDetailPage = () => {
               <RefreshCw size={13} className={refreshing ? 'animate-spin' : ''} />
               Refresh data
             </button>
-            <button
-              type="button"
-              onClick={() => setShowEdit(true)}
-              className="h-9 px-4 rounded-lg bg-primary text-on-primary text-[13px] font-semibold flex items-center gap-1.5 hover:opacity-90 transition-opacity"
-            >
-              <Pencil size={13} /> Edit
-            </button>
+            {canOperate && (
+              <button
+                type="button"
+                onClick={() => setShowEdit(true)}
+                className="h-9 px-4 rounded-lg bg-primary text-on-primary text-[13px] font-semibold flex items-center gap-1.5 hover:opacity-90 transition-opacity"
+              >
+                <Pencil size={13} /> Edit
+              </button>
+            )}
           </>
         }
       />

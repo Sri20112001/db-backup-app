@@ -30,6 +30,10 @@ func GenerateAccessToken(userID, email, secret string, ttl time.Duration) (strin
 
 func GenerateRefreshToken(userID, secret string, ttl time.Duration) (string, error) {
 	claims := jwt.RegisteredClaims{
+		// Timestamps have one-second precision: without a unique id, two
+		// tokens minted for a user in the same second would be identical, and
+		// spending one would invalidate the other.
+		ID:        uuid.NewString(),
 		Subject:   userID,
 		ExpiresAt: jwt.NewNumericDate(time.Now().Add(ttl)),
 		IssuedAt:  jwt.NewNumericDate(time.Now()),

@@ -114,7 +114,7 @@ const LoginPage = () => {
           <button
             type="submit"
             disabled={isLoading}
-            className="w-full h-10 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary-container active:bg-[#1e40af] transition-colors disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+            className="w-full h-10 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary/90 transition-colors disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-center gap-2"
           >
             {isLoading && <Loader2 size={14} className="animate-spin" />}
             {isLoading ? "Signing in..." : "Sign in"}

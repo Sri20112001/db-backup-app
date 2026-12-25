@@ -145,7 +145,7 @@ const FolderBrowser = ({ initialPath = '', onSelect, onClose }: Props) => {
               type="button"
               disabled={!data?.cwd || !!error}
               onClick={() => data && onSelect(data.cwd)}
-              className="px-4 h-9 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary-container transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              className="px-4 h-9 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               Select this folder
             </button>

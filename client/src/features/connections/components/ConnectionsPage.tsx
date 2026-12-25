@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { connectionsApi, agentApi } from '@/services/api'
 import { useAuthStore } from '@/store/authStore'
 import { useUIStore } from '@/store/uiStore'
+import { usePermissions } from '@/hooks/usePermissions'
 import type { Agent, ConnectionType, DatabaseConnection } from '@/types'
 import EmptyState from '@/components/EmptyState'
 import ConfirmDialog from '@/components/ConfirmDialog'
@@ -46,6 +47,7 @@ const SORT_PARAMS: Record<string, { sort: string; order: 'asc' | 'desc' }> = {
 const ConnectionsPage = () => {
   const { currentOrg } = useAuthStore()
   const { addToast } = useUIStore()
+  const { canOperate, canAdmin } = usePermissions()
   const navigate = useNavigate()
   const [connections, setConnections] = useState<DatabaseConnection[]>([])
   const [agents, setAgents] = useState<Agent[]>([])
@@ -145,13 +147,15 @@ const ConnectionsPage = () => {
         title="Connections"
         description="Configure database access once, then reuse it across backup jobs."
         actions={
-          <button
-            type="button"
-            onClick={() => { setEditing(null); setShowModal(true) }}
-            className="flex items-center gap-1.5 px-4 h-9 rounded-lg bg-primary text-on-primary text-[13px] font-semibold hover:opacity-90"
-          >
-            <Plus size={15} /> Add Connection
-          </button>
+          canOperate && (
+            <button
+              type="button"
+              onClick={() => { setEditing(null); setShowModal(true) }}
+              className="flex items-center gap-1.5 px-4 h-9 rounded-lg bg-primary text-on-primary text-[13px] font-semibold hover:opacity-90"
+            >
+              <Plus size={15} /> Add Connection
+            </button>
+          )
         }
       />
 
@@ -188,13 +192,15 @@ const ConnectionsPage = () => {
           title="No connections yet"
           description="Add a database connection once — backup jobs will reference it instead of asking for passwords."
           action={
-            <button
-              type="button"
-              onClick={() => { setEditing(null); setShowModal(true) }}
-              className="px-4 h-9 rounded-lg bg-primary text-on-primary text-[13px] font-semibold hover:opacity-90"
-            >
-              Add Connection
-            </button>
+            canOperate && (
+              <button
+                type="button"
+                onClick={() => { setEditing(null); setShowModal(true) }}
+                className="px-4 h-9 rounded-lg bg-primary text-on-primary text-[13px] font-semibold hover:opacity-90"
+              >
+                Add Connection
+              </button>
+            )
           }
         />
       ) : (
@@ -236,22 +242,28 @@ const ConnectionsPage = () => {
                 <p className="text-[11px] text-on-surface-variant">Last checked: {new Date(c.last_checked_at).toLocaleString()}</p>
               )}
               <div className="flex items-center gap-1.5 pt-1 flex-wrap" onClick={(e) => e.stopPropagation()}>
-                <button type="button" onClick={() => void handleTest(c.id)} disabled={testingId === c.id}
-                  className="px-2.5 h-7 rounded-lg text-[12px] font-medium bg-surface-container-low border border-surface-variant hover:bg-surface-container-high disabled:opacity-50 flex items-center gap-1">
-                  {testingId === c.id ? <Loader2 size={12} className="animate-spin" /> : null} Test
-                </button>
+                {canOperate && (
+                  <button type="button" onClick={() => void handleTest(c.id)} disabled={testingId === c.id}
+                    className="px-2.5 h-7 rounded-lg text-[12px] font-medium bg-surface-container-low border border-surface-variant hover:bg-surface-container-high disabled:opacity-50 flex items-center gap-1">
+                    {testingId === c.id ? <Loader2 size={12} className="animate-spin" /> : null} Test
+                  </button>
+                )}
                 <button type="button" onClick={() => void handleRefreshDbs(c.id)} disabled={refreshingId === c.id}
                   className="px-2.5 h-7 rounded-lg text-[12px] font-medium bg-surface-container-low border border-surface-variant hover:bg-surface-container-high disabled:opacity-50 flex items-center gap-1">
                   {refreshingId === c.id ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />} Databases
                 </button>
-                <button type="button" onClick={() => { setEditing(c); setShowModal(true) }}
-                  className="px-2.5 h-7 rounded-lg text-[12px] font-medium bg-surface-container-low border border-surface-variant hover:bg-surface-container-high flex items-center gap-1">
-                  <Pencil size={12} /> Edit
-                </button>
-                <button type="button" onClick={() => setDeleteId(c.id)}
-                  className="px-2.5 h-7 rounded-lg text-[12px] font-medium text-error bg-surface-container-low border border-surface-variant hover:bg-error-container/30 flex items-center gap-1">
-                  <Trash2 size={12} /> Delete
-                </button>
+                {canOperate && (
+                  <button type="button" onClick={() => { setEditing(c); setShowModal(true) }}
+                    className="px-2.5 h-7 rounded-lg text-[12px] font-medium bg-surface-container-low border border-surface-variant hover:bg-surface-container-high flex items-center gap-1">
+                    <Pencil size={12} /> Edit
+                  </button>
+                )}
+                {canAdmin && (
+                  <button type="button" onClick={() => setDeleteId(c.id)}
+                    className="px-2.5 h-7 rounded-lg text-[12px] font-medium text-error bg-surface-container-low border border-surface-variant hover:bg-error-container/30 flex items-center gap-1">
+                    <Trash2 size={12} /> Delete
+                  </button>
+                )}
               </div>
             </div>
             )

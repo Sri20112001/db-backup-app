@@ -168,14 +168,53 @@ export function describeSchedule(cron: string, timezone = 'UTC'): string {
   }
 }
 
-// Lightweight shape check so a typo is caught before it reaches the
-// scheduler. Empty (= manual) and @-descriptors (@hourly, @daily…) pass.
+const DESCRIPTORS = ['@yearly', '@annually', '@monthly', '@weekly', '@daily', '@midnight', '@hourly']
+const MONTH_NAMES = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
+const DAY_NAMES = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
+
+const CRON_FIELDS: { label: string; min: number; max: number; names?: string[] }[] = [
+  { label: 'minute', min: 0, max: 59 },
+  { label: 'hour', min: 0, max: 23 },
+  { label: 'day-of-month', min: 1, max: 31 },
+  { label: 'month', min: 1, max: 12, names: MONTH_NAMES },
+  { label: 'day-of-week', min: 0, max: 6, names: DAY_NAMES },
+]
+
+// Checks one comma-separated part (*, 5, 1-5, */10, mon-fri…) of a field.
+function cronPartOk(part: string, { min, max, names }: (typeof CRON_FIELDS)[number]): boolean {
+  const [range, step, extra] = part.split('/')
+  if (extra !== undefined) return false
+  if (step !== undefined && !(/^\d+$/.test(step) && Number(step) > 0)) return false
+  if (range === '*' || range === '?') return true
+
+  const value = (raw: string): number => {
+    const named = names?.indexOf(raw.toLowerCase()) ?? -1
+    if (named >= 0) return named + min
+    return /^\d+$/.test(raw) ? Number(raw) : NaN
+  }
+  const ends = range.split('-').map(value)
+  if (ends.length > 2 || ends.some((n) => Number.isNaN(n) || n < min || n > max)) return false
+  return ends.length === 1 || ends[0] <= ends[1]
+}
+
+// Catches a mistake before it reaches the scheduler, which accepts the same
+// syntax (see cronParser on the server). Empty means manual.
 export function cronIssue(raw: string): string | null {
   const v = (raw ?? '').trim()
-  if (!v || v.startsWith('@')) return null
+  if (!v || DESCRIPTORS.includes(v)) return null
+  if (v.startsWith('@')) {
+    if (/^@every (\d+(\.\d+)?(ms|s|m|h))+$/.test(v)) return null
+    return `${v} is not supported. Use one of ${DESCRIPTORS.join(', ')}.`
+  }
   const fields = v.split(/\s+/)
   if (fields.length !== 5) {
     return 'A cron expression has 5 fields: minute hour day-of-month month day-of-week — for example 0 2 * * *'
+  }
+  for (const [i, spec] of CRON_FIELDS.entries()) {
+    if (!fields[i].split(',').every((part) => cronPartOk(part, spec))) {
+      const hint = spec.label === 'day-of-week' ? ' (0 is Sunday)' : ''
+      return `"${fields[i]}" is not a valid ${spec.label}. Use ${spec.min}–${spec.max}${hint}, *, a range or a step such as */2.`
+    }
   }
   return null
 }

@@ -221,10 +221,10 @@ func (h *DashboardHandler) BackupHealth(c *gin.Context) {
 
 		// Overall health status
 		status := "HEALTHY"
-		if lastSuccess.ID == uuid.Nil {
+		if lastFailure.ID != uuid.Nil && (lastSuccess.ID == uuid.Nil || lastFailure.CreatedAt.After(lastSuccess.CreatedAt)) {
+			status = "FAILED" // also when it never succeeded: that is the job that needs attention
+		} else if lastSuccess.ID == uuid.Nil {
 			status = "UNKNOWN"
-		} else if lastFailure.ID != uuid.Nil && lastFailure.CreatedAt.After(lastSuccess.CreatedAt) {
-			status = "FAILED"
 		} else if lastSuccess.CompletedAt != nil && time.Since(*lastSuccess.CompletedAt) > staleAfter {
 			status = "WARNING"
 		}

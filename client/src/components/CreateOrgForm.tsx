@@ -55,7 +55,7 @@ const CreateOrgForm = ({ onCreated, autoFocus = false }: Props) => {
       <button
         type="submit"
         disabled={isLoading || !name.trim()}
-        className="w-full h-9 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary-container transition-colors disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+        className="w-full h-9 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary/90 transition-colors disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-center gap-2"
       >
         {isLoading ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
         {isLoading ? 'Creating...' : 'Create organization'}

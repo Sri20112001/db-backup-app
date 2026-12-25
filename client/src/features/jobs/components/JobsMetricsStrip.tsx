@@ -22,8 +22,8 @@ export default function JobsMetricsStrip({ counts }: JobsMetricsStripProps) {
       bg: 'bg-primary-container/50',
     },
     {
-      label: 'Failed',
-      value: 0,
+      label: 'Last run failed',
+      value: counts.failed,
       Icon: AlertCircle,
       color: 'text-error',
       bg: 'bg-error-container/60',

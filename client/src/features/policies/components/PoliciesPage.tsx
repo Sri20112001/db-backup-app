@@ -2,16 +2,16 @@ import { useCallback, useEffect, useState } from 'react'
 import { policyApi, jobApi } from '@/services/api'
 import { useAuthStore } from '@/store/authStore'
 import { useUIStore } from '@/store/uiStore'
+import { usePermissions } from '@/hooks/usePermissions'
 import type { BackupPolicy } from '@/types'
 import EmptyState from '@/components/EmptyState'
 import ConfirmDialog from '@/components/ConfirmDialog'
 import SearchInput from '@/components/ui/SearchInput'
 import ScheduleBuilder from '@/components/ScheduleBuilder'
+import TimezoneSelect from '@/components/TimezoneSelect'
 import { cronIssue, describeSchedule } from '@/utils/schedule'
 import { Page, PageHeader } from '@/components/Page'
 import { Plus, Pencil, RotateCw, Trash2, X, SlidersHorizontal, HelpCircle } from 'lucide-react'
-
-const TIMEZONES = ['UTC', 'America/New_York', 'America/Chicago', 'America/Los_Angeles', 'Europe/London', 'Europe/Berlin', 'Asia/Tokyo']
 
 const blankForm = {
   name: '', strategy: 'FULL', cron_expr: '0 23 * * *', timezone: 'UTC', enabled: true,
@@ -26,6 +26,7 @@ const inputCls =
 const PoliciesPage = () => {
   const { currentOrg } = useAuthStore()
   const { addToast } = useUIStore()
+  const { canOperate, canAdmin } = usePermissions()
   const [policies, setPolicies] = useState<BackupPolicy[]>([])
   const [attachedCounts, setAttachedCounts] = useState<Record<string, number>>({})
   const [search, setSearch] = useState('')
@@ -131,14 +132,16 @@ const PoliciesPage = () => {
         title="Backup Policies"
         description="Reusable how-to-back-up: schedule, processing, retention, verification, retry. Jobs attach optionally; unattached jobs use their own settings."
         actions={
-          <button
-            type="button"
-            onClick={openAdd}
-            className="flex items-center gap-2 px-4 h-9 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary-container transition-colors shadow-sm"
-          >
-            <Plus size={16} />
-            New Policy
-          </button>
+          canOperate && (
+            <button
+              type="button"
+              onClick={openAdd}
+              className="flex items-center gap-2 px-4 h-9 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary/90 transition-colors shadow-sm"
+            >
+              <Plus size={16} />
+              New Policy
+            </button>
+          )
         }
       />
 
@@ -159,9 +162,11 @@ const PoliciesPage = () => {
           title="No backup policies"
           description="Policies capture schedule, compression, retention, verification and retry in one reusable place. Jobs keep working without them."
           action={
-            <button type="button" onClick={openAdd} className="px-4 h-9 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary-container transition-colors">
-              Create First Policy
-            </button>
+            canOperate && (
+              <button type="button" onClick={openAdd} className="px-4 h-9 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary/90 transition-colors">
+                Create First Policy
+              </button>
+            )
           }
         />
       ) : (
@@ -191,20 +196,24 @@ const PoliciesPage = () => {
                 )}
               </div>
               <div className="flex items-center justify-end gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => openEdit(p)}
-                  className="flex items-center gap-1 px-3 h-8 rounded-lg text-[12px] font-medium bg-surface-container-low text-on-surface-variant hover:bg-surface-container-high transition-colors"
-                >
-                  <Pencil size={13} /> Edit
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDeleteId(p.id)}
-                  className="p-2 rounded-lg text-on-surface-variant hover:text-error hover:bg-error-container/30 transition-colors"
-                >
-                  <Trash2 size={15} />
-                </button>
+                {canOperate && (
+                  <button
+                    type="button"
+                    onClick={() => openEdit(p)}
+                    className="flex items-center gap-1 px-3 h-8 rounded-lg text-[12px] font-medium bg-surface-container-low text-on-surface-variant hover:bg-surface-container-high transition-colors"
+                  >
+                    <Pencil size={13} /> Edit
+                  </button>
+                )}
+                {canAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => setDeleteId(p.id)}
+                    className="p-2 rounded-lg text-on-surface-variant hover:text-error hover:bg-error-container/30 transition-colors"
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                )}
               </div>
             </div>
           ))}
@@ -240,9 +249,7 @@ const PoliciesPage = () => {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[13px] font-medium text-on-surface-variant mb-1.5">Timezone</label>
-                  <select value={form.timezone} onChange={(e) => update('timezone', e.target.value)} className={inputCls}>
-                    {TIMEZONES.map((tz) => <option key={tz} value={tz}>{tz}</option>)}
-                  </select>
+                  <TimezoneSelect value={form.timezone} onChange={(tz) => update('timezone', tz)} className={inputCls} />
                 </div>
                 <div>
                   <label className="block text-[13px] font-medium text-on-surface-variant mb-1.5">Retention (days)</label>
@@ -328,7 +335,7 @@ const PoliciesPage = () => {
                 type="button"
                 onClick={() => void handleSave()}
                 disabled={isSubmitting}
-                className="px-4 h-9 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary-container transition-colors disabled:opacity-50"
+                className="px-4 h-9 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary/90 transition-colors disabled:opacity-50"
               >
                 {isSubmitting ? 'Saving…' : editing ? 'Save Changes' : 'Create Policy'}
               </button>

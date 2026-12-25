@@ -103,8 +103,10 @@ func (h *BackupRunHandler) UpdateStatus(c *gin.Context) {
 	if req.Status == models.RunCompleted || req.Status == models.RunFailed {
 		now := time.Now()
 		updates["completed_at"] = &now
+		run.CompletedAt = &now
 		if run.StartedAt != nil {
-			updates["duration_seconds"] = int64(now.Sub(*run.StartedAt).Seconds())
+			run.DurationSeconds = int64(now.Sub(*run.StartedAt).Seconds())
+			updates["duration_seconds"] = run.DurationSeconds
 		}
 	}
 	if req.DataKey != "" {

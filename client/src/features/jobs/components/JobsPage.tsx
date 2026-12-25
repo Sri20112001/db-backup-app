@@ -10,6 +10,7 @@ import SortSelect from '@/components/ui/SortSelect'
 import Action3DButton from '@/components/ui/Action3DButton'
 import type { BackupSourceType } from '@/types'
 import { JOBS_PER_PAGE, useJobsPage } from '../hooks/useJobsPage'
+import { usePermissions } from '@/hooks/usePermissions'
 import EditJobModal from './EditJobModal'
 import NewJobModal from './NewJobModal'
 import JobsMetricsStrip from './JobsMetricsStrip'
@@ -26,6 +27,7 @@ const SOURCE_FILTERS: { label: string; value: BackupSourceType | '' }[] = [
 
 const JobsPage = () => {
   const navigate = useNavigate()
+  const { canOperate, canAdmin } = usePermissions()
   const [editId, setEditId] = useState<string | null>(null)
   const [showNew, setShowNew] = useState(false)
 
@@ -67,10 +69,12 @@ const JobsPage = () => {
         }
         description="Configure, schedule, and monitor backup policies."
         actions={
-          <Action3DButton onClick={() => setShowNew(true)}>
-            <Plus size={16} />
-            New Backup Job
-          </Action3DButton>
+          canOperate && (
+            <Action3DButton onClick={() => setShowNew(true)}>
+              <Plus size={16} />
+              New Backup Job
+            </Action3DButton>
+          )
         }
       />
 
@@ -136,14 +140,16 @@ const JobsPage = () => {
             title="No backup jobs"
             description="Create your first backup job to start protecting your data."
             action={
-              <button
-                type="button"
-                onClick={() => setShowNew(true)}
-                className="inline-flex items-center gap-1.5 px-4 h-9 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary-container transition-colors"
-              >
-                <Plus size={15} />
-                New Backup Job
-              </button>
+              canOperate && (
+                <button
+                  type="button"
+                  onClick={() => setShowNew(true)}
+                  className="inline-flex items-center gap-1.5 px-4 h-9 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary/90 transition-colors"
+                >
+                  <Plus size={15} />
+                  New Backup Job
+                </button>
+              )
             }
           />
         ) : (
@@ -155,6 +161,8 @@ const JobsPage = () => {
               onRunNow={(j) => void runJobNow(j)}
               onToggle={(j) => void toggleJob(j)}
               onEdit={setEditId}
+              canOperate={canOperate}
+              canAdmin={canAdmin}
             />
           ))
         )}

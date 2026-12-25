@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { agentApi } from '@/services/api'
 import { useAuthStore } from '@/store/authStore'
 import { useUIStore } from '@/store/uiStore'
+import { usePermissions } from '@/hooks/usePermissions'
 import type { Agent, AgentLifecycle } from '@/types'
 import StatusBadge from '@/components/StatusBadge'
 import EmptyState from '@/components/EmptyState'
@@ -42,6 +43,7 @@ const SORT_PARAMS: Record<string, { sort: string; order: 'asc' | 'desc' }> = {
 const AgentsPage = () => {
   const { currentOrg } = useAuthStore()
   const { addToast } = useUIStore()
+  const { canAdmin } = usePermissions()
   const navigate = useNavigate()
   const [agents, setAgents] = useState<Agent[]>([])
   const [isLoading, setIsLoading] = useState(true)
@@ -135,14 +137,16 @@ const AgentsPage = () => {
         title="Agents & Machines"
         description="Windows backup agents installed on your infrastructure"
         actions={
-          <button
-            type="button"
-            onClick={openAddAgent}
-            className="flex items-center gap-2 px-4 h-9 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary-container transition-colors shadow-sm"
-          >
-            <Plus size={16} />
-            Add Agent
-          </button>
+          canAdmin && (
+            <button
+              type="button"
+              onClick={openAddAgent}
+              className="flex items-center gap-2 px-4 h-9 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary/90 transition-colors shadow-sm"
+            >
+              <Plus size={16} />
+              Add Agent
+            </button>
+          )
         }
       />
 
@@ -193,9 +197,11 @@ const AgentsPage = () => {
           title="No agents registered"
           description="Install the VaultGuard agent on your Windows machines and register them here."
           action={
-            <button type="button" onClick={openAddAgent} className="px-4 h-9 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary-container transition-colors">
-              Register First Agent
-            </button>
+            canAdmin && (
+              <button type="button" onClick={openAddAgent} className="px-4 h-9 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary/90 transition-colors">
+                Register First Agent
+              </button>
+            )
           }
         />
       ) : (
@@ -227,7 +233,7 @@ const AgentsPage = () => {
                   {agent.installed_at ? ` · Installed: ${formatDate(agent.installed_at)}` : ''}
                 </span>
                 <span className="flex items-center gap-1">
-                  {lifecycleOf(agent) !== 'REVOKED' && lifecycleOf(agent) !== 'PENDING' && (
+                  {canAdmin && lifecycleOf(agent) !== 'REVOKED' && lifecycleOf(agent) !== 'PENDING' && (
                     <button
                       type="button"
                       title="Revoke agent"
@@ -237,13 +243,15 @@ const AgentsPage = () => {
                       <Ban size={16} />
                     </button>
                   )}
-                  <button
-                    type="button"
-                    onClick={(e) => { e.stopPropagation(); setDeleteId(agent.id) }}
-                    className="p-1.5 rounded-lg text-on-surface-variant hover:text-error hover:bg-error-container/30 transition-colors"
-                  >
-                    <Trash2 size={16} />
-                  </button>
+                  {canAdmin && (
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); setDeleteId(agent.id) }}
+                      className="p-1.5 rounded-lg text-on-surface-variant hover:text-error hover:bg-error-container/30 transition-colors"
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  )}
                 </span>
               </div>
             </div>

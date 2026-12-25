@@ -70,7 +70,7 @@ const DoneStep = ({ onFinish, done, missing }: DoneStepProps) => {
             type="button"
             disabled={isRunning}
             onClick={() => void handleRunFirstBackup()}
-            className="flex items-center gap-2 px-5 h-10 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary-container transition-colors disabled:opacity-60"
+            className="flex items-center gap-2 px-5 h-10 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary/90 transition-colors disabled:opacity-60"
           >
             {isRunning ? <Loader2 size={15} className="animate-spin" /> : <Play size={15} />}
             {isRunning ? 'Starting…' : 'Run first backup now'}
@@ -82,7 +82,7 @@ const DoneStep = ({ onFinish, done, missing }: DoneStepProps) => {
           className={
             done
               ? 'px-5 h-10 rounded-lg border border-surface-variant text-on-surface text-[13px] font-medium hover:bg-surface-container-low transition-colors'
-              : 'px-5 h-10 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary-container transition-colors'
+              : 'px-5 h-10 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary/90 transition-colors'
           }
         >
           Go to dashboard

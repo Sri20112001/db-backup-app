@@ -49,7 +49,7 @@ export function Dialog({
             className={`px-4 h-9 rounded-lg text-[13px] font-medium transition-colors disabled:opacity-50 ${
               danger
                 ? 'bg-surface-container-lowest border border-error text-error hover:bg-error-container'
-                : 'bg-primary text-on-primary hover:bg-primary-container'
+                : 'bg-primary text-on-primary hover:bg-primary/90'
             }`}
           >
             {isSubmitting ? 'Processing...' : confirmLabel}

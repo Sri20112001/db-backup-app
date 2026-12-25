@@ -98,6 +98,8 @@ export interface ListCounts {
   total: number
   enabled: number
   disabled: number
+  /** Jobs whose most recent run failed. */
+  failed: number
   by_source: Record<string, number>
 }
 

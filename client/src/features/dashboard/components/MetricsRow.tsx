@@ -42,7 +42,7 @@ const MetricsRow = ({ overview, isLoading }: MetricsRowProps) => {
             sub="Total uploaded" 
           />
           <MetricTile 
-            Icon={BadgeCheck} iconBg={breaches > 0 ? 'bg-red-100' : 'bg-primary-container'} iconColor={breaches > 0 ? 'text-red-600' : 'text-primary'}
+            Icon={BadgeCheck} iconBg={breaches > 0 ? 'bg-error-container' : 'bg-primary-container'} iconColor={breaches > 0 ? 'text-error' : 'text-primary'}
             label="24h Runs" 
             value={overview?.successful_runs ?? 0}
             valueFormatter={(val) => `${Math.round(val)}✓ ${overview?.failed_runs ?? 0}✗`}

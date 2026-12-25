@@ -10,7 +10,8 @@ interface RecentRunsTableProps {
   isLoading: boolean
   onOpenRun: (runId: string) => void
   onViewAll: () => void
-  onNewJob: () => void
+  /** Omitted when the user's role cannot create jobs. */
+  onNewJob?: () => void
 }
 
 const RecentRunsTable = ({ runs, isLoading, onOpenRun, onViewAll, onNewJob }: RecentRunsTableProps) => (
@@ -36,7 +37,7 @@ const RecentRunsTable = ({ runs, isLoading, onOpenRun, onViewAll, onNewJob }: Re
             ))}
           </tr>
         </thead>
-        <tbody className="divide-y divide-[#e9edff] text-[13px] text-on-surface">
+        <tbody className="divide-y divide-surface-variant text-[13px] text-on-surface">
           {isLoading ? (
             [...Array(5)].map((_, i) => (
               <tr key={i} className="animate-pulse">
@@ -48,7 +49,7 @@ const RecentRunsTable = ({ runs, isLoading, onOpenRun, onViewAll, onNewJob }: Re
           ) : runs.length === 0 ? (
             <tr>
               <td colSpan={8} className="py-10 text-center text-[13px] text-on-surface-variant">
-                No backup runs yet. <button type="button" onClick={onNewJob} className="text-primary hover:underline">Create a backup job</button> to get started.
+                No backup runs yet.{onNewJob && <> <button type="button" onClick={onNewJob} className="text-primary hover:underline">Create a backup job</button> to get started.</>}
               </td>
             </tr>
           ) : runs.slice(0, MAX_RUNS).map((run) => (
@@ -78,7 +79,7 @@ const RecentRunsTable = ({ runs, isLoading, onOpenRun, onViewAll, onNewJob }: Re
               <td className="py-2 px-3 font-mono text-[12px] whitespace-nowrap">{formatBytes(run.bytes_uploaded)}</td>
               <td className="py-2 px-3">
                 {run.failure_category ? (
-                  <span className="px-1.5 py-0.5 rounded bg-red-50 text-red-700 font-mono text-[11px]">
+                  <span className="px-1.5 py-0.5 rounded bg-error-container text-on-error-container font-mono text-[11px]">
                     {run.failure_category}
                   </span>
                 ) : '—'}

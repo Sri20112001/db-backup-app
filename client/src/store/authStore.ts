@@ -3,6 +3,8 @@ import { persist } from 'zustand/middleware'
 import type { User, Organization } from '../types'
 import { API_BASE_URL as BASE } from '../CONSTANTS'
 
+const STORAGE_KEY = 'vaultguard-auth'
+
 interface AuthState {
   user: User | null
   accessToken: string | null
@@ -38,7 +40,7 @@ export const useAuthStore = create<AuthState>()(
       },
     }),
     {
-      name: 'vaultguard-auth',
+      name: STORAGE_KEY,
       partialize: (s) => ({
         user: s.user,
         currentOrg: s.currentOrg,
@@ -48,3 +50,33 @@ export const useAuthStore = create<AuthState>()(
     }
   )
 )
+
+// Adopts the session another tab wrote to localStorage. Refresh tokens are
+// single use, so a tab still holding an old one would get everybody signed
+// out. The selected organization stays per tab unless the user changed.
+export function syncSessionFromStorage() {
+  if (typeof localStorage === 'undefined') return
+  const raw = localStorage.getItem(STORAGE_KEY)
+  if (!raw) return
+  let stored: Partial<AuthState>
+  try {
+    stored = JSON.parse(raw).state ?? {}
+  } catch {
+    return
+  }
+  const { user, accessToken, refreshToken, currentOrg } = stored
+  const mine = useAuthStore.getState()
+  if (refreshToken === mine.refreshToken && accessToken === mine.accessToken) return
+  useAuthStore.setState({
+    user: user ?? null,
+    accessToken: accessToken ?? null,
+    refreshToken: refreshToken ?? null,
+    ...(user?.id !== mine.user?.id ? { currentOrg: currentOrg ?? null } : {}),
+  })
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener?.('storage', (e) => {
+    if (e.key === STORAGE_KEY) syncSessionFromStorage()
+  })
+}

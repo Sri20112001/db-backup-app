@@ -1,5 +1,6 @@
 import { useNavigate } from 'react-router-dom'
 import { useAuthStore } from '@/store/authStore'
+import { usePermissions } from '@/hooks/usePermissions'
 import { useOnboardingStore } from '@/store/onboardingStore'
 import { useOnboardingStatus } from '@/features/onboarding/hooks/useOnboardingStatus'
 import { Database, Server, Archive, Check, X, ArrowRight } from 'lucide-react'
@@ -16,11 +17,13 @@ const ITEMS = [
 const GettingStartedCard = () => {
   const navigate = useNavigate()
   const { currentOrg } = useAuthStore()
+  const { canAdmin } = usePermissions()
   const { hasStorage, hasAgent, hasJob, allDone, isLoading } = useOnboardingStatus()
   const isDismissed = useOnboardingStore((s) => s.isDismissed)
   const dismiss = useOnboardingStore((s) => s.dismiss)
 
-  if (isLoading || allDone || isDismissed(currentOrg?.id)) return null
+  // Setup needs storage and agents, which only admins can add.
+  if (!canAdmin || isLoading || allDone || isDismissed(currentOrg?.id)) return null
 
   const flags: Record<string, boolean> = { hasStorage, hasAgent, hasJob }
   const doneCount = [hasStorage, hasAgent, hasJob].filter(Boolean).length
@@ -33,7 +36,7 @@ const GettingStartedCard = () => {
             <button
               type="button"
               onClick={() => navigate('/onboarding')}
-              className="flex items-center gap-1.5 px-3 h-8 rounded-lg bg-primary text-on-primary text-[12px] font-medium hover:bg-primary-container transition-colors"
+              className="flex items-center gap-1.5 px-3 h-8 rounded-lg bg-primary text-on-primary text-[12px] font-medium hover:bg-primary/90 transition-colors"
             >
               Resume setup
               <ArrowRight size={13} />

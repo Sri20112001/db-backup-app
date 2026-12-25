@@ -127,9 +127,7 @@ describe('api auth retry', () => {
       () => { throw new Error('should not resolve') },
       () => { throw new Error('should not reject') },
     )
-    await flush()
-    await flush()
-    await flush()
+    await vi.waitFor(() => expect(location.href).toBe(LOGIN_URL))
     expect(apiCalls(calls).filter((u) => u.includes('/auth/refresh'))).toHaveLength(1)
     expect(location.href).toBe(LOGIN_URL)
     expect(authTokens().accessToken).toBeNull()

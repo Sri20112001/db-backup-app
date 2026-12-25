@@ -138,9 +138,9 @@ export default function WizardProcessingStep({
         </label>
         <input
           type="number"
-          value={policyGovernsProcessing && selectedPolicy ? selectedPolicy.retention_days : form.retention_days}
+          value={policyGovernsProcessing && selectedPolicy ? selectedPolicy.retention_days : form.retention_days || ''}
           disabled={policyGovernsProcessing}
-          onChange={(e) => update('retention_days', parseInt(e.target.value, 10))}
+          onChange={(e) => update('retention_days', parseInt(e.target.value, 10) || 0)}
           min={1}
           max={365}
           className="w-32 h-9 px-3 rounded-lg border border-surface-variant bg-surface-container-low text-[14px] text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all disabled:opacity-50"

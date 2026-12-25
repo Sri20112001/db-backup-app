@@ -191,7 +191,7 @@ func TestEnrollFlow_Success(t *testing.T) {
 	if err := bcrypt.CompareHashAndPassword([]byte(*agent.TokenHash), []byte(agentToken)); err != nil {
 		t.Error("stored hash must verify the issued credential")
 	}
-	if agent.Name != "TEST-PC" || agent.Version != "9.9.9-test" || agent.Platform != "windows" || agent.InstalledAt == nil {
+	if agent.Name != "test-pc" || agent.Version != "9.9.9-test" || agent.Platform != "windows" || agent.InstalledAt == nil {
 		t.Errorf("agent identity not recorded: %+v", agent)
 	}
 }

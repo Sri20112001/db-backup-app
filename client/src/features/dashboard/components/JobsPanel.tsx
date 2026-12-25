@@ -23,8 +23,10 @@ const MAX_JOBS = 5
 interface JobsPanelProps {
   health: JobHealth[]
   isLoading: boolean
-  onRunNow: (jobId: string, jobName: string) => void
-  onNewJob: () => void
+  /** Omitted when the user's role cannot run jobs. */
+  onRunNow?: (jobId: string, jobName: string) => void
+  /** Omitted when the user's role cannot create jobs. */
+  onNewJob?: () => void
   onSelectJob: (jobId: string) => void
   onViewAll: () => void
 }
@@ -51,15 +53,17 @@ const JobsPanel = ({ health, isLoading, onRunNow, onNewJob, onSelectJob, onViewA
         {isLoading || health.length === 0 ? '' : `top ${Math.min(MAX_JOBS, health.length)} of ${health.length}`}
       </span>
     </div>
-    <div className="flex-1 min-h-0 overflow-y-auto flex flex-col divide-y divide-[#e9edff]">
+    <div className="flex-1 min-h-0 overflow-y-auto flex flex-col divide-y divide-surface-variant">
       {isLoading ? (
         [...Array(4)].map((_, i) => <SkeletonListRow key={i} />)
       ) : health.length === 0 ? (
         <div className="p-5 text-center text-[13px] text-on-surface-variant">
           No jobs yet.{' '}
-          <button type="button" onClick={onNewJob} className="text-primary hover:underline">
-            Create one
-          </button>
+          {onNewJob && (
+            <button type="button" onClick={onNewJob} className="text-primary hover:underline">
+              Create one
+            </button>
+          )}
         </div>
       ) : (
         [...health]
@@ -86,7 +90,7 @@ const JobsPanel = ({ health, isLoading, onRunNow, onNewJob, onSelectJob, onViewA
                 <StatusBadge status={job.status} size="sm" />
               </div>
               <p className="text-[11px] text-on-surface-variant mt-0.5 truncate">
-                {job.last_success_at ? formatRelative(job.last_success_at) : 'Never run'}
+                {job.last_success_at ? formatRelative(job.last_success_at) : job.last_failure_at ? 'Never succeeded' : 'Never run'}
                 {job.next_run_at ? ` · next ${formatRelative(job.next_run_at)}` : ''}
                 {' · '}{job.recovery_points} pts
               </p>
@@ -110,15 +114,17 @@ const JobsPanel = ({ health, isLoading, onRunNow, onNewJob, onSelectJob, onViewA
                 </p>
               )}
             </div>
-            <button
-              type="button"
-              onClick={(e) => { e.stopPropagation(); onRunNow(job.job_id, job.job_name) }}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/10 text-primary hover:bg-primary hover:text-on-primary transition-all duration-200 shrink-0 text-[12px] font-medium"
-              title="Run now (with pre-flight check)"
-            >
-              <Play size={12} className="fill-current" />
-              Run
-            </button>
+            {onRunNow && (
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); onRunNow(job.job_id, job.job_name) }}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/10 text-primary hover:bg-primary hover:text-on-primary transition-all duration-200 shrink-0 text-[12px] font-medium"
+                title="Run now (with pre-flight check)"
+              >
+                <Play size={12} className="fill-current" />
+                Run
+              </button>
+            )}
           </div>
         ))
       )}

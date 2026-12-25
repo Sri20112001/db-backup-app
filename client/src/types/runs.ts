@@ -14,6 +14,8 @@ export interface BackupRun {
   organization_id: string
   backup_job_id: string
   agent_id: string
+  /** The agent that ran this backup. Only list responses carry it. */
+  agent_name?: string
   storage_target_id: string
   status: BackupRunStatus
   started_at: string | null

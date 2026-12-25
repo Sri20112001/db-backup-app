@@ -3,7 +3,7 @@ import { jobApi } from '@/services/api'
 import { useAuthStore } from '@/store/authStore'
 import { useUIStore } from '@/store/uiStore'
 import { useDebouncedValue } from '@/hooks/useDebouncedValue'
-import { useRealtimeStore } from '@/store/realtimeStore'
+import { isRunFinished, useRealtimeStore } from '@/store/realtimeStore'
 import type { BackupJob, BackupSourceType, ListCounts } from '@/types'
 
 export const JOBS_PER_PAGE = 8
@@ -31,6 +31,7 @@ export function useJobsPage() {
     total: 0,
     enabled: 0,
     disabled: 0,
+    failed: 0,
     by_source: {},
   })
 
@@ -78,13 +79,20 @@ export function useJobsPage() {
     if (jobsSeq > 0) loadJobs()
   }, [jobsSeq, loadJobs])
 
+  // A finished run can change the failed count and each card's last result.
+  const lastRunEvent = useRealtimeStore((s) => s.lastRunEvent)
+  useEffect(() => {
+    if (isRunFinished(lastRunEvent?.status)) loadJobs()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lastRunEvent])
+
   const runJobNow = async (job: BackupJob) => {
     if (!currentOrg) return
     try {
       await jobApi.runNow(currentOrg.id, job.id)
       addToast('success', `${job.name} started`)
-    } catch {
-      addToast('error', 'Failed to start backup')
+    } catch (err: unknown) {
+      addToast('error', err instanceof Error ? err.message : 'Failed to start backup')
     }
   }
 
@@ -95,8 +103,8 @@ export function useJobsPage() {
       else await jobApi.enable(currentOrg.id, job.id)
       addToast('success', `${job.name} ${job.enabled ? 'disabled' : 'enabled'}`)
       loadJobs()
-    } catch {
-      addToast('error', 'Failed to update job')
+    } catch (err: unknown) {
+      addToast('error', err instanceof Error ? err.message : 'Failed to update job')
     }
   }
 
