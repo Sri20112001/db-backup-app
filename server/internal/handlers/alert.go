@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"fmt"
 	"net/http"
 	"time"
 
@@ -9,6 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type AlertHandler struct {
@@ -138,6 +140,66 @@ func (h *AlertHandler) transition(
 		Payload: alert,
 	})
 	c.JSON(http.StatusOK, alert)
+}
+
+// maxBulkAlerts matches the largest page a client can list (and so select).
+const maxBulkAlerts = 200
+
+// Bulk applies one action to a selection of alerts in a single statement.
+// `updated` holds the alerts now in the requested state because of this call;
+// ids missing from it did not qualify (unknown, or ack/resolve on an alert
+// already past that state). Marking an already-read alert read counts as done.
+func (h *AlertHandler) Bulk(c *gin.Context) {
+	orgID := mustOrgID(c)
+	var req struct {
+		IDs    []uuid.UUID `json:"ids" binding:"required"`
+		Action string      `json:"action" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if len(req.IDs) == 0 || len(req.IDs) > maxBulkAlerts {
+		c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("ids must hold 1-%d alerts", maxBulkAlerts)})
+		return
+	}
+
+	var from []models.AlertStatus // states the action applies to; empty = any
+	var changes map[string]interface{}
+	switch req.Action {
+	case "ack":
+		from = []models.AlertStatus{models.AlertFiring}
+		changes = map[string]interface{}{
+			"status":          models.AlertAcked,
+			"acknowledged_by": uuid.MustParse(c.GetString("user_id")),
+			"acknowledged_at": time.Now(),
+		}
+	case "resolve":
+		from = []models.AlertStatus{models.AlertFiring, models.AlertAcked}
+		changes = map[string]interface{}{"status": models.AlertResolved, "resolved_at": time.Now()}
+	case "read":
+		changes = map[string]interface{}{"read": true}
+	default:
+		c.JSON(http.StatusBadRequest, gin.H{"error": "action must be ack, resolve or read"})
+		return
+	}
+
+	var updated []models.Alert
+	query := h.db.Model(&updated).Clauses(clause.Returning{}).
+		Where("id IN ? AND organization_id = ?", req.IDs, orgID)
+	if len(from) > 0 {
+		query = query.Where("status IN ?", from)
+	}
+	if err := query.Updates(changes).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to update alerts"})
+		return
+	}
+	if req.Action != "read" { // read state is not broadcast, as in MarkRead
+		for _, a := range updated {
+			realtime.Publish(realtime.DefaultHub, orgID.String(), realtime.Event{Type: realtime.TypeAlert, Payload: a})
+		}
+	}
+	c.JSON(http.StatusOK, gin.H{"updated": asArray(updated)})
 }
 
 // MarkAllRead flags every unread alert in the organization as read.

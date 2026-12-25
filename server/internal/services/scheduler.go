@@ -73,6 +73,7 @@ func (s *Scheduler) tick(now time.Time) {
 		return
 	}
 
+	state := s.loadRunState(jobs)
 	for i := range jobs {
 		job := &jobs[i]
 		// Effective schedule: policy cron wins when attached (and can also
@@ -84,7 +85,7 @@ func (s *Scheduler) tick(now time.Time) {
 		}
 		// Retries are schedule-independent: a manual job's failed run
 		// refires too. Disabled policies/jobs never retry.
-		if err := s.maybeFire(job, eff, prev, now); err != nil {
+		if err := s.maybeFire(job, eff, state, now); err != nil {
 			log.Warn().Err(err).Str("job_id", job.ID.String()).
 				Msg("scheduler: retry check failed")
 		}
@@ -95,8 +96,34 @@ func (s *Scheduler) tick(now time.Time) {
 		if !ok {
 			continue
 		}
-		s.fire(job, boundary)
+		s.fire(job, boundary, state)
 	}
+}
+
+// runState is what one tick needs to know about existing runs, loaded once for
+// all jobs instead of per job.
+type runState struct {
+	inflight map[uuid.UUID]bool             // jobs with a run in flight
+	newest   map[uuid.UUID]models.BackupRun // newest run of each retry-enabled job
+	err      error
+}
+
+func (s *Scheduler) loadRunState(jobs []models.BackupJob) runState {
+	var retryable []uuid.UUID
+	for i := range jobs {
+		if eff := models.EffectivePolicy(&jobs[i]); eff.Enabled && eff.MaxRetries > 0 {
+			retryable = append(retryable, jobs[i].ID)
+		}
+	}
+	inflight, err := jobsWithActiveRun(s.db)
+	if err != nil {
+		// Scheduled backups still fire below: an extra queued run is better
+		// than a missed backup. Retries wait for the next tick.
+		log.Warn().Err(err).Msg("scheduler: in-flight lookup failed")
+		return runState{inflight: map[uuid.UUID]bool{}, err: err}
+	}
+	newest, err := newestRuns(s.db, retryable)
+	return runState{inflight: inflight, newest: newest, err: err}
 }
 
 // due reports whether the schedule crossed a firing boundary between prev and now.
@@ -155,32 +182,18 @@ func (s *Scheduler) boundaryFor(cronExpr, timezone string, jobID uuid.UUID, prev
 //
 // Like fire, dispatch is best-effort: polling agents pick up PENDING runs
 // regardless of the gRPC nudge.
-func (s *Scheduler) maybeFire(job *models.BackupJob, eff models.ResolvedPolicy, prev, now time.Time) error {
+func (s *Scheduler) maybeFire(job *models.BackupJob, eff models.ResolvedPolicy, state runState, now time.Time) error {
 	if !eff.Enabled || eff.MaxRetries <= 0 {
 		return nil
 	}
-	var inflight int64
-	if err := s.db.Model(&models.BackupRun{}).
-		Where("backup_job_id = ? AND status IN ?", job.ID,
-			[]models.BackupRunStatus{
-				models.RunPending, models.RunRunning,
-				models.RunUploading, models.RunVerifying,
-			}).
-		Count(&inflight).Error; err != nil {
-		return err
+	if state.err != nil {
+		return state.err
 	}
-	if inflight > 0 {
+	if state.inflight[job.ID] {
 		return nil
 	}
-	var latest models.BackupRun
-	if err := s.db.Where("backup_job_id = ?", job.ID).
-		Order("created_at DESC").First(&latest).Error; err != nil {
-		if err == gorm.ErrRecordNotFound {
-			return nil
-		}
-		return err
-	}
-	if latest.Status != models.RunFailed {
+	latest, ok := state.newest[job.ID]
+	if !ok || latest.Status != models.RunFailed {
 		return nil
 	}
 	if latest.RetryAttempt >= eff.MaxRetries {
@@ -211,6 +224,7 @@ func (s *Scheduler) maybeFire(job *models.BackupJob, eff models.ResolvedPolicy, 
 	if err := s.db.Create(&run).Error; err != nil {
 		return err
 	}
+	state.inflight[job.ID] = true
 	log.Info().Str("job_id", job.ID.String()).Str("run_id", run.ID.String()).
 		Int("attempt", run.RetryAttempt).Msg("scheduler: fired retry run")
 	if s.dispatch != nil {
@@ -233,16 +247,8 @@ func (s *Scheduler) maybeFire(job *models.BackupJob, eff models.ResolvedPolicy, 
 // ON CONFLICT DO NOTHING against idx_backup_runs_job_scheduled. Two ticks
 // racing — multi-instance schedulers, restarts, overlapping windows —
 // resolve to exactly one run; the loser sees RowsAffected == 0.
-func (s *Scheduler) fire(job *models.BackupJob, scheduledFor time.Time) {
-	var inflight int64
-	s.db.Model(&models.BackupRun{}).
-		Where("backup_job_id = ? AND status IN ?", job.ID,
-			[]models.BackupRunStatus{
-				models.RunPending, models.RunRunning,
-				models.RunUploading, models.RunVerifying,
-			}).
-		Count(&inflight)
-	if inflight > 0 {
+func (s *Scheduler) fire(job *models.BackupJob, scheduledFor time.Time, state runState) {
+	if state.inflight[job.ID] {
 		log.Debug().Str("job_id", job.ID.String()).
 			Msg("scheduler: previous run still in flight, skipping")
 		return

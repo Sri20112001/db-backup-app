@@ -96,7 +96,7 @@ func countRuns(t *testing.T, s *Scheduler, jobID uuid.UUID) int64 {
 func TestSchedulerRetryFiresLinkedRun(t *testing.T) {
 	s, job, eff := retryFixture(t, 2, 60)
 	seedFailedRun(t, s, job, 0, 2*time.Minute)
-	if err := s.maybeFire(&job, eff, time.Now().Add(-time.Minute), time.Now()); err != nil {
+	if err := s.maybeFire(&job, eff, s.loadRunState([]models.BackupJob{job}), time.Now()); err != nil {
 		t.Fatalf("maybeFire: %v", err)
 	}
 	if n := countRuns(t, s, job.ID); n != 2 {
@@ -118,7 +118,7 @@ func TestSchedulerRetryFiresLinkedRun(t *testing.T) {
 func TestSchedulerRetryRespectsCap(t *testing.T) {
 	s, job, eff := retryFixture(t, 2, 60)
 	seedFailedRun(t, s, job, 2, 2*time.Minute) // attempts exhausted
-	if err := s.maybeFire(&job, eff, time.Now().Add(-time.Minute), time.Now()); err != nil {
+	if err := s.maybeFire(&job, eff, s.loadRunState([]models.BackupJob{job}), time.Now()); err != nil {
 		t.Fatalf("maybeFire: %v", err)
 	}
 	if n := countRuns(t, s, job.ID); n != 1 {
@@ -129,7 +129,7 @@ func TestSchedulerRetryRespectsCap(t *testing.T) {
 func TestSchedulerRetryHonorsDelay(t *testing.T) {
 	s, job, eff := retryFixture(t, 2, 3600)
 	seedFailedRun(t, s, job, 0, 2*time.Minute) // younger than the 1h delay
-	if err := s.maybeFire(&job, eff, time.Now().Add(-time.Minute), time.Now()); err != nil {
+	if err := s.maybeFire(&job, eff, s.loadRunState([]models.BackupJob{job}), time.Now()); err != nil {
 		t.Fatalf("maybeFire: %v", err)
 	}
 	if n := countRuns(t, s, job.ID); n != 1 {
@@ -140,7 +140,7 @@ func TestSchedulerRetryHonorsDelay(t *testing.T) {
 func TestSchedulerRetryDisabledWithoutPolicy(t *testing.T) {
 	s, job, eff := retryFixture(t, 0, 60) // max_retries 0
 	seedFailedRun(t, s, job, 0, 2*time.Minute)
-	if err := s.maybeFire(&job, eff, time.Now().Add(-time.Minute), time.Now()); err != nil {
+	if err := s.maybeFire(&job, eff, s.loadRunState([]models.BackupJob{job}), time.Now()); err != nil {
 		t.Fatalf("maybeFire: %v", err)
 	}
 	if n := countRuns(t, s, job.ID); n != 1 {
@@ -161,7 +161,7 @@ func TestSchedulerRetrySkipsInflight(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = now
-	if err := s.maybeFire(&job, eff, time.Now().Add(-time.Minute), time.Now()); err != nil {
+	if err := s.maybeFire(&job, eff, s.loadRunState([]models.BackupJob{job}), time.Now()); err != nil {
 		t.Fatalf("maybeFire: %v", err)
 	}
 	if n := countRuns(t, s, job.ID); n != 2 {
@@ -185,7 +185,7 @@ func TestSchedulerRetryYieldsToFreshWork(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = old
-	if err := s.maybeFire(&job, eff, time.Now().Add(-time.Minute), time.Now()); err != nil {
+	if err := s.maybeFire(&job, eff, s.loadRunState([]models.BackupJob{job}), time.Now()); err != nil {
 		t.Fatalf("maybeFire: %v", err)
 	}
 	if n := countRuns(t, s, job.ID); n != 2 {
@@ -201,7 +201,7 @@ func TestSchedulerRetryDisabledPolicy(t *testing.T) {
 		t.Fatal("fixture sanity: policy must resolve disabled")
 	}
 	seedFailedRun(t, s, job, 0, 2*time.Minute)
-	if err := s.maybeFire(&job, eff, time.Now().Add(-time.Minute), time.Now()); err != nil {
+	if err := s.maybeFire(&job, eff, s.loadRunState([]models.BackupJob{job}), time.Now()); err != nil {
 		t.Fatalf("maybeFire: %v", err)
 	}
 	if n := countRuns(t, s, job.ID); n != 1 {

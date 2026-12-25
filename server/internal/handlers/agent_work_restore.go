@@ -54,8 +54,8 @@ func connectionForRestore(job models.RestoreJob, encKey []byte) *agentConnection
 	return nil
 }
 
-func (h *AgentWorkHandler) toAgentRestoreDTO(job models.RestoreJob) agentRestoreDTO {
-	storage := h.storageForRun(job.BackupRun)
+func (h *AgentWorkHandler) toAgentRestoreDTO(job models.RestoreJob, targets map[uuid.UUID]models.StorageTarget) agentRestoreDTO {
+	storage := storageForRun(job.BackupRun, targets)
 	dto := agentRestoreDTO{
 		ID:              job.ID,
 		BackupRunID:     job.BackupRunID,
@@ -81,10 +81,7 @@ func (h *AgentWorkHandler) toAgentRestoreDTO(job models.RestoreJob) agentRestore
 
 // PendingRestores lists PENDING restores assigned to the calling agent.
 func (h *AgentWorkHandler) PendingRestores(c *gin.Context) {
-	agent, ok := h.authenticateAgent(c)
-	if !ok {
-		return
-	}
+	agent := c.MustGet("agent").(*models.Agent)
 	h.touch(agent)
 
 	var jobs []models.RestoreJob
@@ -92,9 +89,14 @@ func (h *AgentWorkHandler) PendingRestores(c *gin.Context) {
 		Where("agent_id = ? AND status = ?", agent.ID, models.RestorePending).
 		Order("created_at ASC").Find(&jobs)
 
+	runs := make([]models.BackupRun, len(jobs))
+	for i, j := range jobs {
+		runs[i] = j.BackupRun
+	}
+	targets := h.storageTargets(runs...)
 	out := make([]agentRestoreDTO, 0, len(jobs))
 	for _, j := range jobs {
-		out = append(out, h.toAgentRestoreDTO(j))
+		out = append(out, h.toAgentRestoreDTO(j, targets))
 	}
 	c.JSON(http.StatusOK, out)
 }
@@ -102,10 +104,7 @@ func (h *AgentWorkHandler) PendingRestores(c *gin.Context) {
 // ClaimRestore atomically moves a PENDING restore to RUNNING. Returns 409 if
 // already claimed, 404 if it is not ours.
 func (h *AgentWorkHandler) ClaimRestore(c *gin.Context) {
-	agent, ok := h.authenticateAgent(c)
-	if !ok {
-		return
-	}
+	agent := c.MustGet("agent").(*models.Agent)
 	h.touch(agent)
 
 	id, ok := parseUUIDParam(c, "id")
@@ -137,5 +136,5 @@ func (h *AgentWorkHandler) ClaimRestore(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to load restore"})
 		return
 	}
-	c.JSON(http.StatusOK, h.toAgentRestoreDTO(job))
+	c.JSON(http.StatusOK, h.toAgentRestoreDTO(job, h.storageTargets(job.BackupRun)))
 }

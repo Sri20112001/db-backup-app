@@ -49,8 +49,8 @@ func TestSchedulerFireIdempotent(t *testing.T) {
 	boundary := time.Now().UTC().Truncate(time.Second)
 
 	// Two ticks, same boundary — the second must be a silent no-op.
-	s.fire(&job, boundary)
-	s.fire(&job, boundary)
+	s.fire(&job, boundary, s.loadRunState([]models.BackupJob{job}))
+	s.fire(&job, boundary, s.loadRunState([]models.BackupJob{job}))
 
 	var count int64
 	database.Model(&models.BackupRun{}).
@@ -65,7 +65,7 @@ func TestSchedulerFireIdempotent(t *testing.T) {
 	database.Model(&models.BackupRun{}).
 		Where("backup_job_id = ?", job.ID).
 		Update("status", models.RunCompleted)
-	s.fire(&job, boundary.Add(time.Minute))
+	s.fire(&job, boundary.Add(time.Minute), s.loadRunState([]models.BackupJob{job}))
 	database.Model(&models.BackupRun{}).
 		Where("backup_job_id = ?", job.ID).
 		Count(&count)
