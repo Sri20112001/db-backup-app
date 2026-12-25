@@ -267,3 +267,67 @@ func TestAudit_DashboardPolicyHealth(t *testing.T) {
 		t.Errorf("disabled-policy job must be excluded from health, got %s", rec.Body.String())
 	}
 }
+
+// An agent names its active run in each heartbeat, which must keep exactly
+// that run fresh, and only while it is in flight and belongs to the agent.
+func TestAudit_HeartbeatTouchesActiveRun(t *testing.T) {
+	f := setupAuditFixture(t, "Beat Run Org", "beatrun@test.com")
+	jobID := uuid.MustParse(f.createJob(t, nil))
+	other := testutil.CreateAgent(t, f.db, f.org.ID, "other-"+uuid.New().String())
+	old := time.Now().Add(-time.Hour)
+
+	cases := []struct {
+		name    string
+		agentID uuid.UUID
+		status  models.BackupRunStatus
+		touched bool
+	}{
+		{"active run", f.agent.ID, models.RunRunning, true},
+		{"finished run", f.agent.ID, models.RunCompleted, false},
+		{"another agent's run", other.ID, models.RunRunning, false},
+	}
+	for _, tc := range cases {
+		run := models.BackupRun{
+			Base: models.Base{ID: uuid.New()}, OrganizationID: f.org.ID, BackupJobID: jobID,
+			AgentID: tc.agentID, StorageTargetID: f.storage.ID, Status: tc.status,
+		}
+		if err := f.db.Create(&run).Error; err != nil {
+			t.Fatalf("%s: create run: %v", tc.name, err)
+		}
+		f.db.Model(&run).UpdateColumn("updated_at", old)
+		rec := doReq(t, f.router, "POST", "/vaultguard/api/agent/heartbeat",
+			map[string]interface{}{"active_run_id": run.ID.String()}, f.agentHeaders())
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: heartbeat %d", tc.name, rec.Code)
+		}
+		var got models.BackupRun
+		f.db.First(&got, "id = ?", run.ID)
+		if touched := time.Since(got.UpdatedAt) < time.Minute; touched != tc.touched {
+			t.Errorf("%s: touched = %v, want %v", tc.name, touched, tc.touched)
+		}
+	}
+}
+
+// A Windows agent reports backslash paths; the server's own OS must not matter.
+func TestAudit_WindowsStoragePathAccepted(t *testing.T) {
+	f := setupAuditFixture(t, "Win Path Org", "winpath@test.com")
+	f.db.Model(&f.storage).Update("path", `D:\Backups`)
+	jobID := uuid.MustParse(f.createJob(t, nil))
+	run := models.BackupRun{
+		Base: models.Base{ID: uuid.New()}, OrganizationID: f.org.ID, BackupJobID: jobID,
+		AgentID: f.agent.ID, StorageTargetID: f.storage.ID, Status: models.RunRunning,
+	}
+	if err := f.db.Create(&run).Error; err != nil {
+		t.Fatalf("create run: %v", err)
+	}
+	report := func(p string) int {
+		return doReq(t, f.router, "PUT", "/vaultguard/api/backup-runs/"+run.ID.String()+"/status",
+			map[string]interface{}{"status": "UPLOADING", "storage_path": p}, f.agentHeaders()).Code
+	}
+	if code := report(`D:\Backups\..\Windows\x.tar`); code != http.StatusBadRequest {
+		t.Errorf("escaping path: got %d, want 400", code)
+	}
+	if code := report(`D:\Backups\orgs\o\run\x.tar`); code != http.StatusOK {
+		t.Errorf("valid Windows path: got %d, want 200", code)
+	}
+}

@@ -3,8 +3,10 @@ package agent
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"strings"
 	"time"
@@ -29,6 +31,8 @@ func (r *Runner) executeBackup(ctx context.Context, runID string, job *JobConfig
 	jobCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	ctx = jobCtx
+	r.setActive(ctx, runID)
+	defer r.clearActive()
 
 	if job.SourceType != "FILESYSTEM" && job.SourceType != "POSTGRES" && job.SourceType != "MONGODB" && !isMssqlSource(job.SourceType) {
 		r.failRun(runID, fmt.Sprintf("source type %s is not supported by agent v%s (supported: FILESYSTEM, POSTGRES, MONGODB, MSSQL_SERVER)", job.SourceType, Version), nil)
@@ -173,7 +177,7 @@ func (r *Runner) executeBackup(ctx context.Context, runID string, job *JobConfig
 	// COMPLETED. The upload already happened locally above, so these are
 	// quick successive transitions carrying the final counters.
 	for _, status := range []string{"UPLOADING", "VERIFYING", "COMPLETED"} {
-		cancel, err := r.client.UpdateRunStatus(runID, RunStatusUpdate{
+		cancel, err := r.reportWithRetry(ctx, runID, RunStatusUpdate{
 			Status:          status,
 			BytesRead:       bytesRead,
 			BytesCompressed: bytesCompressed,
@@ -183,7 +187,13 @@ func (r *Runner) executeBackup(ctx context.Context, runID string, job *JobConfig
 			DataKey:         dataKeyB64,
 		})
 		if err != nil {
-			log.Printf("run %s: report %s: %v", runID, status, err)
+			log.Printf("run %s: report %s: %v (payload is at %s)", runID, status, err, dest)
+			var rejected *apiError
+			if errors.As(err, &rejected) {
+				// The server will never accept this run: end it now instead
+				// of leaving it in flight, where it blocks the job.
+				r.failRun(runID, "server rejected the completed backup", err)
+			}
 			return
 		}
 		if r.cancelledByUser(runID, cancel) {
@@ -199,6 +209,47 @@ func (r *Runner) executeBackup(ctx context.Context, runID string, job *JobConfig
 	if r.ws != nil {
 		r.ws.forget(runID)
 	}
+}
+
+// Retry schedule for final status reports. Variables for tests.
+var (
+	reportRetryFirst = 2 * time.Second
+	reportRetryMax   = time.Minute
+	reportRetryFor   = 30 * time.Minute
+)
+
+// reportWithRetry sends a status report, riding out network failures and
+// server restarts: the backup is already stored, so losing it to one failed
+// request would be a waste. Repeating a report is safe because the server
+// treats a same-status report as a no-op. Permanent rejections return at once.
+func (r *Runner) reportWithRetry(ctx context.Context, runID string, u RunStatusUpdate) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, reportRetryFor)
+	defer cancel()
+	for delay := reportRetryFirst; ; delay = min(delay*2, reportRetryMax) {
+		cancelled, err := r.client.UpdateRunStatus(runID, u)
+		if err == nil || !retryable(err) {
+			return cancelled, err
+		}
+		log.Printf("run %s: report %s: %v, retrying in %s", runID, u.Status, err, delay)
+		select {
+		case <-ctx.Done():
+			// Deliberately not an apiError: the server never ruled on this
+			// run, so its stale-run check finalizes it.
+			return false, fmt.Errorf("gave up reporting: %s", err)
+		case <-time.After(delay):
+		}
+	}
+}
+
+// retryable reports whether a failed request may succeed later: transport
+// errors, server-side errors, throttling, and lost update races.
+func retryable(err error) bool {
+	var rejected *apiError
+	if !errors.As(err, &rejected) {
+		return true
+	}
+	return rejected.code >= 500 || rejected.code == http.StatusConflict ||
+		rejected.code == http.StatusTooManyRequests || rejected.code == http.StatusRequestTimeout
 }
 
 func (r *Runner) produceBackupPayload(
@@ -221,7 +272,7 @@ func (r *Runner) produceBackupPayload(
 			r.failRun(runID, "POSTGRES job has no source_database configured", nil)
 			return "", 0, 0, "", false
 		}
-		dumpPath, size, err := BackupPostgres(pgFor(job, r.cfg.PG), job.SourceDatabase, strings.ToUpper(job.Mode) == "COMPRESSED")
+		dumpPath, size, err := BackupPostgres(ctx, pgFor(job, r.cfg.PG), job.SourceDatabase, strings.ToUpper(job.Mode) == "COMPRESSED")
 		clearConnection(job)
 		if err != nil {
 			r.failRun(runID, "pg_dump failed", err)

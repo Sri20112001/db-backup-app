@@ -51,13 +51,17 @@ func sqlcmdAuth(args []string, cfg MssqlConfig) []string {
 }
 
 // runSqlcmd executes sqlcmd -S server with the given query and returns
-// trimmed stdout. Non-zero exit yields the server's error text.
+// trimmed stdout. Non-zero exit yields the server's error text. A zero
+// timeout means "as long as ctx allows" (the job timeout, for backups).
 func runSqlcmd(ctx context.Context, cfg MssqlConfig, timeout time.Duration, query string) (string, error) {
 	sqlcmd, err := exec.LookPath("sqlcmd")
 	if err != nil {
 		return "", fmt.Errorf("sqlcmd not found (install SQL Server Command Line Utilities and ensure it is on PATH)")
 	}
-	c, cancel := context.WithTimeout(ctx, timeout)
+	c, cancel := context.WithCancel(ctx)
+	if timeout > 0 {
+		c, cancel = context.WithTimeout(ctx, timeout)
+	}
 	defer cancel()
 	args := sqlcmdAuth([]string{"-S", cfg.Server, "-h", "-1", "-W", "-Q", query}, cfg)
 	cmd := exec.CommandContext(c, sqlcmd, args...)
@@ -117,13 +121,13 @@ func BackupMssql(ctx context.Context, cfg MssqlConfig, dbName string, compressed
 	query := fmt.Sprintf("BACKUP DATABASE %s TO DISK = %s WITH %s;",
 		mssqlQuote(dbName), mssqlString(bakPath), withClause)
 
-	if _, err := runSqlcmd(ctx, cfg, time.Hour, query); err != nil {
+	if _, err := runSqlcmd(ctx, cfg, 0, query); err != nil {
 		os.Remove(bakPath)
 		// Editions without backup compression (e.g. Express): retry plain.
 		if compressed && strings.Contains(strings.ToLower(err.Error()), "compression") {
 			plain := fmt.Sprintf("BACKUP DATABASE %s TO DISK = %s WITH INIT, STATS = 10;",
 				mssqlQuote(dbName), mssqlString(bakPath))
-			if _, err2 := runSqlcmd(ctx, cfg, time.Hour, plain); err2 != nil {
+			if _, err2 := runSqlcmd(ctx, cfg, 0, plain); err2 != nil {
 				os.Remove(bakPath)
 				return "", 0, fmt.Errorf("BACKUP DATABASE: %w", err2)
 			}

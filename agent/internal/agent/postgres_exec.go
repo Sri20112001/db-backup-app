@@ -150,8 +150,9 @@ func PrecheckPostgres(pg PgConfig, dbName string) error {
 // BackupPostgres dumps one database with pg_dump in plain SQL format (.sql)
 // — replayable with a single psql -f, human-readable and diffable — into a
 // temp file. When compressed is true the dump is additionally gzipped
-// (.sql.gz). Returns the dump path and its size.
-func BackupPostgres(pg PgConfig, dbName string, compressed bool) (string, int64, error) {
+// (.sql.gz). Returns the dump path and its size. ctx carries the job timeout;
+// there is no shorter limit here, or large databases could never be dumped.
+func BackupPostgres(ctx context.Context, pg PgConfig, dbName string, compressed bool) (string, int64, error) {
 	if err := PrecheckPostgres(pg, dbName); err != nil {
 		return "", 0, err
 	}
@@ -165,9 +166,6 @@ func BackupPostgres(pg PgConfig, dbName string, compressed bool) (string, int64,
 	}
 	dumpPath := tmp.Name()
 	tmp.Close()
-
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
-	defer cancel()
 
 	cmd := exec.CommandContext(ctx, pgDump,
 		"-h", pg.Host,

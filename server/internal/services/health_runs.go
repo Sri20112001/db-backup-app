@@ -9,17 +9,18 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-// Stale-run thresholds: a claimed run is dead only when BOTH hold, with
-// wide margins over the agent's 5-second progress cadence and the 3-minute
-// agent-staleness rule. A slow-but-alive agent (fresh heartbeat, recent
-// progress) can never trip this.
+// Stale-run thresholds. A claimed run is dead once nothing has touched it for
+// staleRunAfter: agents name their active run in every heartbeat (each minute)
+// and report progress on top, so a working backup is never silent that long,
+// however slow it is. agentGoneAfter only decides how the failure is worded.
 const (
 	staleRunAfter  = 15 * time.Minute
 	agentGoneAfter = 3 * time.Minute
 )
 
-// checkStaleRuns fails claimed runs whose agent vanished mid-execution.
-// Without this, a dead agent leaves its run in RUNNING forever and the
+// checkStaleRuns fails claimed runs nobody is working on any more: the
+// agent vanished, or it restarted mid-backup and is online again but has
+// forgotten the run. Without this, such a run stays in RUNNING forever and the
 // scheduler's in-flight guard wedges the whole job (no future scheduled or
 // retry runs fire). Runs fail — never complete — and honor a pending user
 // cancel by flipping to CANCELLED instead. PENDING runs are left alone:
@@ -31,29 +32,36 @@ func (h *HealthMonitor) checkStaleRuns() {
 		time.Now().Add(-staleRunAfter)).Find(&runs)
 	for _, run := range runs {
 		var agent models.Agent
-		if err := h.db.Where("id = ?", run.AgentID).First(&agent).Error; err != nil {
-			continue
-		}
-		if agent.LastSeenAt != nil && time.Since(*agent.LastSeenAt) < agentGoneAfter {
-			continue
-		}
+		online := h.db.Where("id = ?", run.AgentID).First(&agent).Error == nil &&
+			agent.LastSeenAt != nil && time.Since(*agent.LastSeenAt) < agentGoneAfter
 		now := time.Now()
 		status := models.RunFailed
+		title, category := "Backup Failed: agent lost", "AGENT_OFFLINE"
 		errMsg := "agent stopped reporting; run marked failed by health monitor"
+		if online {
+			title, category = "Backup Failed: interrupted", "INTERRUPTED"
+			errMsg = "backup was interrupted (the agent may have restarted); run marked failed by health monitor"
+		}
 		if run.CancelRequested {
 			status = models.RunCancelled
 			errMsg = "agent stopped reporting after a cancel request; run marked cancelled"
 		}
-		if err := h.db.Model(&models.BackupRun{}).
-			Where("id = ? AND status = ?", run.ID, run.Status).
+		// Re-check updated_at: a heartbeat or report may have landed since the
+		// query above, which means the run is alive after all.
+		res := h.db.Model(&models.BackupRun{}).
+			Where("id = ? AND status = ? AND updated_at < ?", run.ID, run.Status, now.Add(-staleRunAfter)).
 			Updates(map[string]interface{}{
 				"status":           status,
 				"completed_at":     &now,
 				"error_message":    errMsg,
-				"failure_category": "AGENT_OFFLINE",
+				"failure_category": category,
 				"duration_seconds": runDuration(run.StartedAt, now),
-			}).Error; err != nil {
-			log.Warn().Err(err).Str("run_id", run.ID.String()).Msg("stale run transition failed")
+			})
+		if res.Error != nil {
+			log.Warn().Err(res.Error).Str("run_id", run.ID.String()).Msg("stale run transition failed")
+			continue
+		}
+		if res.RowsAffected == 0 {
 			continue
 		}
 		jobID := run.BackupJobID
@@ -62,12 +70,12 @@ func (h *HealthMonitor) checkStaleRuns() {
 		RaiseAlert(h.db, h.mailer, AlertInput{
 			OrgID:        run.OrganizationID,
 			Type:         models.AlertBackupFailed,
-			Title:        "Backup Failed: agent lost",
+			Title:        title,
 			Message:      errMsg + " (job run " + run.ID.String() + ")",
 			BackupJobID:  &jobID,
 			AgentID:      &run.AgentID,
 			DedupKey:     "backup-failed:run:" + run.ID.String(),
-			EmailSubject: "[VaultGuard] Backup Failed: agent lost",
+			EmailSubject: "[VaultGuard] " + title,
 			EmailBody:    errMsg + " (job run " + run.ID.String() + ").",
 		})
 		realtime.Publish(realtime.DefaultHub, run.OrganizationID.String(), realtime.Event{
@@ -78,7 +86,7 @@ func (h *HealthMonitor) checkStaleRuns() {
 			},
 		})
 		log.Warn().Str("run_id", run.ID.String()).Str("status", string(status)).
-			Msg("stale run finalized after agent loss")
+			Bool("agent_online", online).Msg("stale run finalized")
 	}
 }
 

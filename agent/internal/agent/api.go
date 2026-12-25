@@ -14,6 +14,14 @@ import (
 	"time"
 )
 
+// apiError is a rejection from the server, as opposed to a transport failure.
+type apiError struct {
+	code int
+	msg  string
+}
+
+func (e *apiError) Error() string { return fmt.Sprintf("server %d: %s", e.code, e.msg) }
+
 type Client struct {
 	server  string
 	agentID string
@@ -81,9 +89,9 @@ func (c *Client) do(method, path string, body interface{}, authed bool) ([]byte,
 			Error string `json:"error"`
 		}
 		if json.Unmarshal(data, &apiErr) == nil && apiErr.Error != "" {
-			return nil, resp.StatusCode, fmt.Errorf("server %d: %s", resp.StatusCode, apiErr.Error)
+			return nil, resp.StatusCode, &apiError{resp.StatusCode, apiErr.Error}
 		}
-		return nil, resp.StatusCode, fmt.Errorf("server %d: %s", resp.StatusCode, string(data))
+		return nil, resp.StatusCode, &apiError{resp.StatusCode, string(data)}
 	}
 	return data, resp.StatusCode, nil
 }
@@ -122,11 +130,14 @@ func sanitizeClientError(err error) error {
 // Heartbeat posts the explicit liveness signal, including the running
 // binary version so the dashboard never shows a stale one. The server
 // derives ONLINE/OFFLINE from recency; a 401 here means revoked/invalid
-// credential.
-func (c *Client) Heartbeat() error {
-	_, _, err := c.do("POST", "/agent/heartbeat", map[string]string{
-		"agent_version": Version,
-	}, true)
+// credential. activeRunID (may be empty) names the backup in progress so the
+// server knows a silent run is still being worked on.
+func (c *Client) Heartbeat(activeRunID string) error {
+	body := map[string]string{"agent_version": Version}
+	if activeRunID != "" {
+		body["active_run_id"] = activeRunID
+	}
+	_, _, err := c.do("POST", "/agent/heartbeat", body, true)
 	return err
 }
 
