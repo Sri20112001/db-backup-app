@@ -104,6 +104,8 @@ func TestRetentionCleansDeadRuns(t *testing.T) {
 	cancelled, _ := seedAgedRun(t, h, job, models.RunCancelled, old, true)
 	completed, completedPath := seedAgedRun(t, h, job, models.RunCompleted, old, true)
 	freshFailed, _ := seedAgedRun(t, h, job, models.RunFailed, time.Hour, false)
+	// A newer recovery point, so the expired one is not the job's last.
+	seedAgedRun(t, h, job, models.RunCompleted, time.Hour, false)
 
 	h.enforceRetention()
 
@@ -146,5 +148,92 @@ func TestRetentionKeepsLiveRuns(t *testing.T) {
 	}
 	if !runExists(t, h, recentCompleted.ID) {
 		t.Error("fresh COMPLETED run must survive retention")
+	}
+}
+
+// When backups have been failing for longer than the retention window, the
+// last completed run is the only thing left to restore from.
+func TestRetentionKeepsLastRecoveryPoint(t *testing.T) {
+	h, job, _ := retentionFixture(t)
+
+	older, _ := seedAgedRun(t, h, job, models.RunCompleted, 50*24*time.Hour, true)
+	last, lastPath := seedAgedRun(t, h, job, models.RunCompleted, 40*24*time.Hour, true)
+	seedAgedRun(t, h, job, models.RunFailed, time.Hour, false)
+
+	h.enforceRetention()
+
+	if !runExists(t, h, last.ID) {
+		t.Error("last COMPLETED run must survive even past the cutoff")
+	}
+	if _, err := os.Stat(lastPath); err != nil {
+		t.Errorf("last recovery point's file must survive: %v", err)
+	}
+	if runExists(t, h, older.ID) {
+		t.Error("older expired COMPLETED run must still be deleted")
+	}
+}
+
+// A newer backup that failed verification must not displace the last good one.
+func TestRetentionKeepsLastVerifiedOverCorrupt(t *testing.T) {
+	h, job, _ := retentionFixture(t)
+
+	good, _ := seedAgedRun(t, h, job, models.RunCompleted, 40*24*time.Hour, true)
+	corrupt, _ := seedAgedRun(t, h, job, models.RunCompleted, 35*24*time.Hour, true)
+	h.db.Model(&models.BackupArtifact{}).Where("backup_run_id = ?", corrupt.ID).
+		Update("verification_status", models.ArtifactVerifyFail)
+
+	h.enforceRetention()
+
+	if !runExists(t, h, good.ID) {
+		t.Error("last good run must survive when the newer one is corrupt")
+	}
+	if runExists(t, h, corrupt.ID) {
+		t.Error("expired corrupt run must be deleted")
+	}
+}
+
+// An attached policy's retention overrides the job's inline 30 days, in both
+// directions, and 0 keeps everything.
+func TestRetentionFollowsPolicy(t *testing.T) {
+	cases := []struct {
+		name string
+		days int
+		age  time.Duration
+		kept bool
+	}{
+		{"longer policy keeps", 365, 40 * 24 * time.Hour, true},
+		{"shorter policy deletes", 7, 10 * 24 * time.Hour, false},
+		{"zero keeps forever", 0, 400 * 24 * time.Hour, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h, job, _ := retentionFixture(t)
+			policy := models.BackupPolicy{
+				Base:           models.Base{ID: uuid.New()},
+				OrganizationID: job.OrganizationID,
+				Name:           "retention-policy",
+				Mode:           models.ModeNormal,
+				Enabled:        true,
+			}
+			if err := h.db.Create(&policy).Error; err != nil {
+				t.Fatalf("create policy: %v", err)
+			}
+			t.Cleanup(func() {
+				h.db.Model(&models.BackupJob{}).Where("id = ?", job.ID).Update("policy_id", nil)
+				h.db.Unscoped().Delete(&policy)
+			})
+			// Set explicitly: Create would replace a zero with the column default.
+			h.db.Model(&policy).Update("retention_days", tc.days)
+			h.db.Model(&job).Update("policy_id", policy.ID)
+
+			run, _ := seedAgedRun(t, h, job, models.RunCompleted, tc.age, true)
+			seedAgedRun(t, h, job, models.RunCompleted, time.Hour, false)
+
+			h.enforceRetention()
+
+			if got := runExists(t, h, run.ID); got != tc.kept {
+				t.Errorf("run kept = %v, want %v", got, tc.kept)
+			}
+		})
 	}
 }
