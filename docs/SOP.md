@@ -61,7 +61,7 @@ Before operating VaultGuard, ensure the host machine environment meets the follo
    - Select an available, `ONLINE` agent from the list. The chosen agent must have network access to the Source Data.
 4. **Step 3: Schedule & Retention**
    - Select a predefined schedule (e.g., Daily at 11 PM) or input a custom Cron Expression.
-   - Define the **Retention Policy** (e.g., 30 days). VaultGuard will automatically purge backups older than this threshold to conserve storage space.
+   - Define the **Retention Policy** (e.g., 30 days). VaultGuard will automatically purge backups older than this threshold to conserve storage space. The newest good backup is always kept, even past the threshold. If a backup policy is attached to the job, the policy's retention applies instead.
 5. **Step 4: Processing & Security**
    - **Compression:** Enable this toggle to apply Zstandard compression. *Recommended for all text-based databases; may be disabled for already compressed media files.*
    - **Encryption:** Enable this toggle and provide a secure passphrase to apply AES-256-GCM encryption. *Mandatory for jobs containing Personally Identifiable Information (PII).*

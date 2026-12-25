@@ -1,11 +1,14 @@
 package services
 
 import (
+	"errors"
 	"os"
 	"time"
 
 	"github.com/backup-saas/server/internal/models"
+	"github.com/google/uuid"
 	"github.com/rs/zerolog/log"
+	"gorm.io/gorm"
 )
 
 // enforceRetention deletes backup runs (and their artifacts/chunks) older
@@ -17,17 +20,39 @@ import (
 // What gets deleted once past cutoff: FAILED and CANCELLED runs (never valid
 // recovery points) and COMPLETED runs (whose retention window elapsed).
 // In-flight runs are never touched; other statuses don't occur past cutoff.
+//
+// Each job's latest recovery point is always kept, however old: when backups
+// have been failing for longer than the retention window, it is the only copy
+// left to restore from. The window itself comes from the effective policy, so
+// an attached policy overrides the job's inline retention_days.
 func (h *HealthMonitor) enforceRetention() {
 	var jobs []models.BackupJob
-	h.db.Where("retention_days > 0").Find(&jobs)
+	h.db.Preload("Policy").Find(&jobs)
 
 	for _, job := range jobs {
-		cutoff := time.Now().AddDate(0, 0, -job.RetentionDays)
+		if job.PolicyID != nil && job.Policy == nil {
+			// Unknown retention window: deleting on a guess is irreversible.
+			log.Warn().Str("job_id", job.ID.String()).
+				Msg("retention: attached policy could not be loaded, skipping job")
+			continue
+		}
+		retentionDays := models.EffectivePolicy(&job).RetentionDays
+		if retentionDays <= 0 {
+			continue // 0 = keep forever
+		}
+		cutoff := time.Now().AddDate(0, 0, -retentionDays)
+
+		keepID, err := h.latestRecoveryPoint(job.ID)
+		if err != nil {
+			log.Warn().Err(err).Str("job_id", job.ID.String()).
+				Msg("retention: could not determine latest recovery point, skipping job")
+			continue
+		}
 
 		// Find expired completed runs
 		var expiredRuns []models.BackupRun
-		h.db.Where("backup_job_id = ? AND status = ? AND completed_at < ?",
-			job.ID, models.RunCompleted, cutoff).Find(&expiredRuns)
+		h.db.Where("backup_job_id = ? AND status = ? AND completed_at < ? AND id <> ?",
+			job.ID, models.RunCompleted, cutoff, keepID).Find(&expiredRuns)
 
 		// Failed/cancelled runs are never recovery points: expire them on the
 		// same schedule so history doesn't accumulate noise forever. (Alerts
@@ -54,6 +79,28 @@ func (h *HealthMonitor) enforceRetention() {
 				Msg("retention: deleted expired backup run")
 		}
 	}
+}
+
+// latestRecoveryPoint returns the job's newest COMPLETED run, preferring one
+// that has not failed verification so a corrupt backup never displaces the
+// last good one. Returns uuid.Nil when the job has no completed run.
+func (h *HealthMonitor) latestRecoveryPoint(jobID uuid.UUID) (uuid.UUID, error) {
+	completed := func() *gorm.DB {
+		return h.db.Where("backup_job_id = ? AND status = ?", jobID, models.RunCompleted).
+			Order("completed_at DESC")
+	}
+	corrupt := h.db.Model(&models.BackupArtifact{}).Select("backup_run_id").
+		Where("verification_status = ?", models.ArtifactVerifyFail)
+
+	var run models.BackupRun
+	err := completed().Where("id NOT IN (?)", corrupt).First(&run).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		err = completed().First(&run).Error
+	}
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return uuid.Nil, nil
+	}
+	return run.ID, err
 }
 
 // deleteRunFiles removes the on-disk archives for an expired run when the
