@@ -126,22 +126,60 @@ func ResolveAlerts(db *gorm.DB, orgID uuid.UUID, typ models.AlertType, dedupKey 
 	if len(firing) == 0 {
 		return 0
 	}
+	return resolveFiring(db, firing)
+}
+
+// resolveFiring resolves the given firing alerts together and broadcasts each
+// change. Returns how many were resolved.
+func resolveFiring(db *gorm.DB, firing []models.Alert) int {
 	now := time.Now()
-	ids := make([]uuid.UUID, len(firing))
-	for i, a := range firing {
+	resolved := 0
+	_ = inChunks(firing, func(part []models.Alert) error {
+		if err := db.Model(&models.Alert{}).Where("id IN ?", alertIDs(part)).
+			Updates(map[string]interface{}{"status": models.AlertResolved, "resolved_at": &now}).Error; err != nil {
+			log.Warn().Err(err).Int("alerts", len(part)).Msg("alerts: resolve failed")
+			return nil // the next part may still succeed
+		}
+		for _, a := range part {
+			a.Status = models.AlertResolved
+			a.ResolvedAt = &now
+			publishAlertUpdate(a)
+		}
+		resolved += len(part)
+		return nil
+	})
+	return resolved
+}
+
+// repeatFiring records one more occurrence on alerts that are still open, the
+// bulk form of coalesceFiring for conditions whose message has not changed.
+func repeatFiring(db *gorm.DB, firing []models.Alert) {
+	now := time.Now()
+	_ = inChunks(firing, func(part []models.Alert) error {
+		if err := db.Model(&models.Alert{}).
+			Where("id IN ? AND status = ?", alertIDs(part), models.AlertFiring).
+			Updates(map[string]interface{}{
+				"occurrence_count": gorm.Expr("occurrence_count + 1"),
+				"last_occurred_at": now,
+			}).Error; err != nil {
+			log.Warn().Err(err).Int("alerts", len(part)).Msg("alerts: coalesce update failed")
+			return nil
+		}
+		for _, a := range part {
+			a.OccurrenceCount++
+			a.LastOccurredAt = &now
+			publishAlertUpdate(a)
+		}
+		return nil
+	})
+}
+
+func alertIDs(alerts []models.Alert) []uuid.UUID {
+	ids := make([]uuid.UUID, len(alerts))
+	for i, a := range alerts {
 		ids[i] = a.ID
 	}
-	if err := db.Model(&models.Alert{}).Where("id IN ?", ids).
-		Updates(map[string]interface{}{"status": models.AlertResolved, "resolved_at": &now}).Error; err != nil {
-		log.Warn().Err(err).Str("dedup_key", dedupKey).Msg("alerts: resolve failed")
-		return 0
-	}
-	for _, a := range firing {
-		a.Status = models.AlertResolved
-		a.ResolvedAt = &now
-		publishAlertUpdate(a)
-	}
-	return len(firing)
+	return ids
 }
 
 // NotifyAlert emails the org's OWNER/ADMIN members, honoring the org's
@@ -152,14 +190,14 @@ func NotifyAlert(db *gorm.DB, m *Mailer, orgID uuid.UUID, severity models.AlertS
 	if !m.Enabled() {
 		return
 	}
-	var s models.NotificationSettings
-	if err := db.First(&s, "organization_id = ?", orgID).Error; err != nil {
-		s = models.NotificationSettings{
-			OrganizationID:   orgID,
-			QuietHoursStart:  -1,
-			QuietHoursEnd:    -1,
-			MinEmailSeverity: models.SeverityWarning,
-		}
+	s := models.NotificationSettings{
+		OrganizationID:   orgID,
+		QuietHoursStart:  -1,
+		QuietHoursEnd:    -1,
+		MinEmailSeverity: models.SeverityWarning,
+	}
+	if saved, err := CachedNotificationSettings(db, orgID); err == nil && saved != nil {
+		s = *saved
 	}
 	if models.SeverityRank(severity) < models.SeverityRank(s.MinEmailSeverity) {
 		return
@@ -173,6 +211,16 @@ func NotifyAlert(db *gorm.DB, m *Mailer, orgID uuid.UUID, severity models.AlertS
 		Where("organization_id = ? AND role IN ?", orgID,
 			[]models.MemberRole{models.RoleOwner, models.RoleAdmin}).
 		Find(&members)
+	userIDs := make([]uuid.UUID, len(members))
+	for i, mem := range members {
+		userIDs[i] = mem.UserID
+	}
+	var saved []models.UserNotificationPrefs
+	db.Where("user_id IN ?", userIDs).Find(&saved)
+	prefsByUser := make(map[uuid.UUID]models.UserNotificationPrefs, len(saved))
+	for _, p := range saved {
+		prefsByUser[p.UserID] = p
+	}
 	var to []string
 	seen := map[string]bool{}
 	for _, mem := range members {
@@ -180,8 +228,7 @@ func NotifyAlert(db *gorm.DB, m *Mailer, orgID uuid.UUID, severity models.AlertS
 		if email == "" || seen[email] {
 			continue
 		}
-		var prefs models.UserNotificationPrefs
-		if err := db.First(&prefs, "user_id = ?", mem.UserID).Error; err == nil {
+		if prefs, ok := prefsByUser[mem.UserID]; ok {
 			if !prefs.EmailEnabled {
 				continue
 			}
@@ -218,8 +265,8 @@ func inQuietHours(s models.NotificationSettings, at time.Time) bool {
 // enabled), signed with HMAC-SHA256 when a secret is set. Fire-and-forget:
 // delivery failure must never block the request that raised the alert.
 func dispatchWebhook(db *gorm.DB, orgID uuid.UUID, alert *models.Alert) {
-	var s models.NotificationSettings
-	if err := db.First(&s, "organization_id = ?", orgID).Error; err != nil {
+	s, err := CachedNotificationSettings(db, orgID)
+	if err != nil || s == nil {
 		return
 	}
 	if !s.WebhookEnabled || s.WebhookURL == "" {

@@ -5,6 +5,7 @@ import (
 
 	"github.com/backup-saas/server/internal/models"
 	"github.com/google/uuid"
+	"github.com/rs/zerolog/log"
 	"gorm.io/gorm"
 )
 
@@ -54,16 +55,47 @@ type orgThresholds struct {
 	missedMult   int
 }
 
-func (h *HealthMonitor) loadThresholds(orgID uuid.UUID) orgThresholds {
-	t := orgThresholds{offlineAfter: 3 * time.Minute, missedMult: 2}
-	var s models.NotificationSettings
-	if err := h.db.First(&s, "organization_id = ?", orgID).Error; err == nil {
+type thresholdsByOrg map[uuid.UUID]orgThresholds
+
+func (t thresholdsByOrg) of(orgID uuid.UUID) orgThresholds {
+	if v, ok := t[orgID]; ok {
+		return v
+	}
+	return orgThresholds{offlineAfter: 3 * time.Minute, missedMult: 2}
+}
+
+// loadThresholds reads every org's knobs in one query. Orgs that never saved
+// settings are absent and resolve to the defaults through of().
+func (h *HealthMonitor) loadThresholds() thresholdsByOrg {
+	var all []models.NotificationSettings
+	if err := h.db.Find(&all).Error; err != nil {
+		log.Warn().Err(err).Msg("health monitor: settings lookup failed, using defaults")
+	}
+	out := make(thresholdsByOrg, len(all))
+	for _, s := range all {
+		t := out.of(s.OrganizationID)
 		if s.OfflineThresholdMin >= 1 && s.OfflineThresholdMin <= 60 {
 			t.offlineAfter = time.Duration(s.OfflineThresholdMin) * time.Minute
 		}
 		if s.MissedWindowMult >= 1 && s.MissedWindowMult <= 24 {
 			t.missedMult = s.MissedWindowMult
 		}
+		out[s.OrganizationID] = t
 	}
-	return t
+	return out
+}
+
+// firingAlerts returns all open alerts of one type, grouped by dedup key. The
+// keys embed the agent or job ID, so they are unique across organizations.
+func (h *HealthMonitor) firingAlerts(typ models.AlertType) map[string][]models.Alert {
+	var alerts []models.Alert
+	if err := h.db.Where("type = ? AND status = ? AND dedup_key IS NOT NULL", typ, models.AlertFiring).
+		Find(&alerts).Error; err != nil {
+		log.Warn().Err(err).Str("type", string(typ)).Msg("health monitor: open alert lookup failed")
+	}
+	out := make(map[string][]models.Alert, len(alerts))
+	for _, a := range alerts {
+		out[*a.DedupKey] = append(out[*a.DedupKey], a)
+	}
+	return out
 }

@@ -7,14 +7,14 @@ import (
 	"github.com/backup-saas/server/internal/models"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
-	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 )
 
 // AgentWorkHandler serves the HTTP polling protocol used by the backup agent:
 // agents discover work via GET /api/agent/runs|restores and claim it via
 // POST /api/agent/runs|restores/:id/claim. All endpoints use agent-token auth
-// (X-Agent-ID header + Bearer token), not user JWT.
+// (X-Agent-ID header + Bearer token), not user JWT: the AgentAuth middleware
+// checks it and leaves the agent in the request context.
 type AgentWorkHandler struct {
 	db     *gorm.DB
 	encKey []byte
@@ -22,33 +22,6 @@ type AgentWorkHandler struct {
 
 func NewAgentWorkHandler(db *gorm.DB, encKey []byte) *AgentWorkHandler {
 	return &AgentWorkHandler{db: db, encKey: encKey}
-}
-
-func (h *AgentWorkHandler) authenticateAgent(c *gin.Context) (*models.Agent, bool) {
-	raw := extractBearerToken(c)
-	if raw == "" {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "missing agent token"})
-		return nil, false
-	}
-	agentID, err := uuid.Parse(c.GetHeader("X-Agent-ID"))
-	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "missing or invalid X-Agent-ID header"})
-		return nil, false
-	}
-	var agent models.Agent
-	if err := h.db.Where("id = ?", agentID).First(&agent).Error; err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid agent token"})
-		return nil, false
-	}
-	if agent.TokenHash == nil || bcrypt.CompareHashAndPassword([]byte(*agent.TokenHash), []byte(raw)) != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid agent token"})
-		return nil, false
-	}
-	if agent.RevokedAt != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "agent revoked"})
-		return nil, false
-	}
-	return &agent, true
 }
 
 // touch records a heartbeat so the health monitor (3-minute staleness
@@ -161,12 +134,30 @@ func connectionFor(job models.BackupJob, encKey []byte) *agentConnectionDTO {
 	return buildAgentConnectionDTO(job.Connection, encKey)
 }
 
+// storageTargets loads the targets the given runs were created for, keyed by
+// target ID. Deleted targets are absent.
+func (h *AgentWorkHandler) storageTargets(runs ...models.BackupRun) map[uuid.UUID]models.StorageTarget {
+	ids := make([]uuid.UUID, len(runs))
+	for i, r := range runs {
+		ids[i] = r.StorageTargetID
+	}
+	out := make(map[uuid.UUID]models.StorageTarget, len(ids))
+	if len(ids) == 0 {
+		return out
+	}
+	var targets []models.StorageTarget
+	h.db.Where("id IN ?", ids).Find(&targets)
+	for _, t := range targets {
+		out[t.ID] = t
+	}
+	return out
+}
+
 // storageForRun returns the target a run was created for. A job can be moved
 // to another target afterwards; its existing backups stay where they were
 // written. Falls back to the job's target when the original was deleted.
-func (h *AgentWorkHandler) storageForRun(run models.BackupRun) models.StorageTarget {
-	var target models.StorageTarget
-	if err := h.db.Where("id = ?", run.StorageTargetID).First(&target).Error; err == nil {
+func storageForRun(run models.BackupRun, targets map[uuid.UUID]models.StorageTarget) models.StorageTarget {
+	if target, ok := targets[run.StorageTargetID]; ok {
 		return target
 	}
 	return run.BackupJob.StorageTarget
@@ -196,10 +187,7 @@ func storageConfigFor(target models.StorageTarget, encKey []byte) agentStorageCo
 
 // PendingRuns lists PENDING runs assigned to the calling agent, oldest first.
 func (h *AgentWorkHandler) PendingRuns(c *gin.Context) {
-	agent, ok := h.authenticateAgent(c)
-	if !ok {
-		return
-	}
+	agent := c.MustGet("agent").(*models.Agent)
 	h.touch(agent)
 
 	var runs []models.BackupRun
@@ -222,10 +210,7 @@ func (h *AgentWorkHandler) PendingRuns(c *gin.Context) {
 // full job config the agent needs to execute. Returns 409 if the run is
 // already claimed (or otherwise not PENDING), 404 if it is not ours.
 func (h *AgentWorkHandler) ClaimRun(c *gin.Context) {
-	agent, ok := h.authenticateAgent(c)
-	if !ok {
-		return
-	}
+	agent := c.MustGet("agent").(*models.Agent)
 	h.touch(agent)
 
 	runID, ok := parseUUIDParam(c, "id")
@@ -259,7 +244,7 @@ func (h *AgentWorkHandler) ClaimRun(c *gin.Context) {
 	}
 	publishRun(run, models.RunRunning, 0, 0, 0, "", "", "")
 
-	storage := h.storageForRun(run)
+	storage := storageForRun(run, h.storageTargets(run))
 
 	// Execution settings resolve policy-first so attached jobs run with
 	// policy mode/encryption/retention; legacy jobs use inline settings.

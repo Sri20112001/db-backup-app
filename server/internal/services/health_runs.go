@@ -5,6 +5,7 @@ import (
 
 	"github.com/backup-saas/server/internal/models"
 	"github.com/backup-saas/server/internal/realtime"
+	"github.com/google/uuid"
 	"github.com/robfig/cron/v3"
 	"github.com/rs/zerolog/log"
 )
@@ -30,10 +31,24 @@ func (h *HealthMonitor) checkStaleRuns() {
 	h.db.Where("status IN ? AND updated_at < ?",
 		[]models.BackupRunStatus{models.RunRunning, models.RunUploading, models.RunVerifying},
 		time.Now().Add(-staleRunAfter)).Find(&runs)
+	agentIDs := make([]uuid.UUID, len(runs))
+	for i, run := range runs {
+		agentIDs[i] = run.AgentID
+	}
+	lastSeen := make(map[uuid.UUID]*time.Time)
+	if err := inChunks(agentIDs, func(ids []uuid.UUID) error {
+		var agents []models.Agent
+		err := h.db.Select("id", "last_seen_at").Where("id IN ?", ids).Find(&agents).Error
+		for _, a := range agents {
+			lastSeen[a.ID] = a.LastSeenAt
+		}
+		return err
+	}); err != nil {
+		log.Warn().Err(err).Msg("stale runs: agent lookup failed")
+	}
 	for _, run := range runs {
-		var agent models.Agent
-		online := h.db.Where("id = ?", run.AgentID).First(&agent).Error == nil &&
-			agent.LastSeenAt != nil && time.Since(*agent.LastSeenAt) < agentGoneAfter
+		seen := lastSeen[run.AgentID]
+		online := seen != nil && time.Since(*seen) < agentGoneAfter
 		now := time.Now()
 		status := models.RunFailed
 		title, category := "Backup Failed: agent lost", "AGENT_OFFLINE"
@@ -101,6 +116,20 @@ func (h *HealthMonitor) checkMissedBackups() {
 	var jobs []models.BackupJob
 	h.db.Preload("Schedule").Preload("Policy").Where("enabled = true").Find(&jobs)
 
+	jobIDs := make([]uuid.UUID, len(jobs))
+	for i, job := range jobs {
+		jobIDs[i] = job.ID
+	}
+	lastSuccess, err := LatestCompletedRuns(h.db, jobIDs)
+	if err != nil {
+		// Without this every job would look like it missed its backup.
+		log.Warn().Err(err).Msg("missed backups: run lookup failed, skipping this check")
+		return
+	}
+	thresholds := h.loadThresholds()
+	firing := h.firingAlerts(models.AlertBackupMissed)
+	var caughtUp, stillMissed []models.Alert
+
 	for _, job := range jobs {
 		// Effective schedule: a policy cron (or disabled policy) governs
 		// here exactly as in the firing path, or missed alerts would use
@@ -110,7 +139,7 @@ func (h *HealthMonitor) checkMissedBackups() {
 			continue
 		}
 
-		th := h.loadThresholds(job.OrganizationID)
+		th := thresholds.of(job.OrganizationID)
 		// Window: an explicit RPO target wins (the documented contract in
 		// models.go — max acceptable data-loss window); otherwise N× the
 		// actual cron interval, so the alert fires after one missed window.
@@ -122,30 +151,31 @@ func (h *HealthMonitor) checkMissedBackups() {
 		}
 		since := time.Now().Add(-window)
 
-		var count int64
-		h.db.Model(&models.BackupRun{}).
-			Where("backup_job_id = ? AND status = ? AND completed_at > ?", job.ID, models.RunCompleted, since).
-			Count(&count)
-
 		dedupKey := "backup-missed:" + job.ID.String()
-		if count == 0 {
+		open := firing[dedupKey]
+		message := "No successful backup within expected window for job: " + job.Name
+		if last, ok := lastSuccess[job.ID]; ok && last.CompletedAt.After(since) {
+			// Job caught up: auto-resolve the open miss (if any).
+			caughtUp = append(caughtUp, open...)
+		} else if len(open) == 1 && open[0].Message == message {
+			stillMissed = append(stillMissed, open[0])
+		} else {
 			jobID := job.ID
 			RaiseAlert(h.db, h.mailer, AlertInput{
 				OrgID:        job.OrganizationID,
 				Type:         models.AlertBackupMissed,
 				Title:        "Backup Missed",
-				Message:      "No successful backup within expected window for job: " + job.Name,
+				Message:      message,
 				BackupJobID:  &jobID,
 				DedupKey:     dedupKey,
 				EmailSubject: "[VaultGuard] Backup Missed: " + job.Name,
 				EmailBody:    "No successful backup within the expected window for job: " + job.Name + ".\n\nCheck the agent and storage target.",
 			})
 			log.Warn().Str("job_id", job.ID.String()).Msg("missed backup detected")
-		} else {
-			// Job caught up: auto-resolve the open miss (if any).
-			ResolveAlerts(h.db, job.OrganizationID, models.AlertBackupMissed, dedupKey)
 		}
 	}
+	resolveFiring(h.db, caughtUp)
+	repeatFiring(h.db, stillMissed)
 }
 
 // missedWindow computes N× the actual cron interval so the alert fires after

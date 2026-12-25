@@ -34,9 +34,11 @@ func (h *BackupRunHandler) List(c *gin.Context) {
 	if status := c.Query("status"); status != "" {
 		query = query.Where("backup_runs.status = ?", status)
 	}
-	// Parent job table: LEFT JOIN so search/sort by job name never drops
-	// orphan rows, and preloaded job names stay consistent with ordering.
-	query = query.Joins("LEFT JOIN backup_jobs ON backup_jobs.id = backup_runs.backup_job_id")
+	// Parent job table, only when searching or sorting by job name: LEFT JOIN
+	// so orphan rows are never dropped from a sorted list.
+	if p.Search != "" || c.Query("sort") == "job" {
+		query = query.Joins("LEFT JOIN backup_jobs ON backup_jobs.id = backup_runs.backup_job_id")
+	}
 	// Free-text search across the parent job name.
 	if p.Search != "" {
 		query = query.Where("LOWER(backup_jobs.name) LIKE LOWER(?)", "%"+escapeLike(p.Search)+"%")
