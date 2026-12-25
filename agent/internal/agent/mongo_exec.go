@@ -81,10 +81,7 @@ func backupMongoTools(ctx context.Context, uri, dbName string) (string, int64, e
 	archivePath := tmp.Name()
 	tmp.Close()
 
-	c, cancel := context.WithTimeout(ctx, 30*time.Minute)
-	defer cancel()
-
-	cmd := exec.CommandContext(c, mongodump,
+	cmd := exec.CommandContext(ctx, mongodump,
 		"--uri="+uri,
 		"--db="+dbName,
 		"--archive="+archivePath,

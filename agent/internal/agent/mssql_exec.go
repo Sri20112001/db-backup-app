@@ -50,29 +50,51 @@ func sqlcmdAuth(args []string, cfg MssqlConfig) []string {
 	return args
 }
 
+// sqlcmdError builds the error for a failed sqlcmd call. sqlcmd prints SQL
+// errors on stdout, after any progress output, as a "Msg 3101, Level 16, ..."
+// header followed by the text; both lines are kept so callers can match on
+// the text and users can read it.
+func sqlcmdError(stdout, stderr string, runErr error) error {
+	lines := strings.Split(strings.ReplaceAll(stdout, "\r\n", "\n"), "\n")
+	for i, line := range lines {
+		if !strings.HasPrefix(line, "Msg ") {
+			continue
+		}
+		msg := strings.TrimSpace(line)
+		if i+1 < len(lines) {
+			msg = strings.TrimSpace(msg + ": " + strings.TrimSpace(lines[i+1]))
+		}
+		return fmt.Errorf("%s", msg)
+	}
+	msg := strings.TrimSpace(strings.TrimSpace(stdout) + " " + strings.TrimSpace(stderr))
+	if msg == "" {
+		msg = runErr.Error()
+	}
+	return fmt.Errorf("%s", firstLine(msg))
+}
+
 // runSqlcmd executes sqlcmd -S server with the given query and returns
-// trimmed stdout. Non-zero exit yields the server's error text.
+// trimmed stdout. Non-zero exit yields the server's error text. -b is
+// essential: without it sqlcmd exits 0 even when the statement failed, and a
+// failed restore would be reported as completed. A zero timeout means "as
+// long as ctx allows" (the job timeout, for backups).
 func runSqlcmd(ctx context.Context, cfg MssqlConfig, timeout time.Duration, query string) (string, error) {
 	sqlcmd, err := exec.LookPath("sqlcmd")
 	if err != nil {
 		return "", fmt.Errorf("sqlcmd not found (install SQL Server Command Line Utilities and ensure it is on PATH)")
 	}
-	c, cancel := context.WithTimeout(ctx, timeout)
+	c, cancel := context.WithCancel(ctx)
+	if timeout > 0 {
+		c, cancel = context.WithTimeout(ctx, timeout)
+	}
 	defer cancel()
-	args := sqlcmdAuth([]string{"-S", cfg.Server, "-h", "-1", "-W", "-Q", query}, cfg)
+	args := sqlcmdAuth([]string{"-S", cfg.Server, "-b", "-h", "-1", "-W", "-Q", query}, cfg)
 	cmd := exec.CommandContext(c, sqlcmd, args...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		msg := strings.TrimSpace(stderr.String())
-		if out := strings.TrimSpace(stdout.String()); out != "" {
-			msg = out + " " + msg
-		}
-		if msg == "" {
-			msg = err.Error()
-		}
-		return "", fmt.Errorf("%s", firstLine(msg))
+		return "", sqlcmdError(stdout.String(), stderr.String(), err)
 	}
 	return strings.TrimSpace(stdout.String()), nil
 }
@@ -117,13 +139,13 @@ func BackupMssql(ctx context.Context, cfg MssqlConfig, dbName string, compressed
 	query := fmt.Sprintf("BACKUP DATABASE %s TO DISK = %s WITH %s;",
 		mssqlQuote(dbName), mssqlString(bakPath), withClause)
 
-	if _, err := runSqlcmd(ctx, cfg, time.Hour, query); err != nil {
+	if _, err := runSqlcmd(ctx, cfg, 0, query); err != nil {
 		os.Remove(bakPath)
 		// Editions without backup compression (e.g. Express): retry plain.
 		if compressed && strings.Contains(strings.ToLower(err.Error()), "compression") {
 			plain := fmt.Sprintf("BACKUP DATABASE %s TO DISK = %s WITH INIT, STATS = 10;",
 				mssqlQuote(dbName), mssqlString(bakPath))
-			if _, err2 := runSqlcmd(ctx, cfg, time.Hour, plain); err2 != nil {
+			if _, err2 := runSqlcmd(ctx, cfg, 0, plain); err2 != nil {
 				os.Remove(bakPath)
 				return "", 0, fmt.Errorf("BACKUP DATABASE: %w", err2)
 			}
@@ -153,20 +175,13 @@ func runSqlcmdSep(ctx context.Context, cfg MssqlConfig, timeout time.Duration, s
 	}
 	c, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	args := sqlcmdAuth([]string{"-S", cfg.Server, "-h", "-1", "-W", "-s", sep, "-Q", query}, cfg)
+	args := sqlcmdAuth([]string{"-S", cfg.Server, "-b", "-h", "-1", "-W", "-s", sep, "-Q", query}, cfg)
 	cmd := exec.CommandContext(c, sqlcmd, args...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		msg := strings.TrimSpace(stderr.String())
-		if out := strings.TrimSpace(stdout.String()); out != "" {
-			msg = out + " " + msg
-		}
-		if msg == "" {
-			msg = err.Error()
-		}
-		return "", fmt.Errorf("%s", firstLine(msg))
+		return "", sqlcmdError(stdout.String(), stderr.String(), err)
 	}
 	return strings.TrimSpace(stdout.String()), nil
 }

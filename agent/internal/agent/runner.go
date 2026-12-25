@@ -6,8 +6,13 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"sync"
 	"time"
 )
+
+// heartbeatInterval keeps a busy agent well inside the server's 3-minute
+// offline and 15-minute abandoned-run thresholds. Variable for tests.
+var heartbeatInterval = time.Minute
 
 // Runner executes one piece of work at a time, polling the server.
 type Runner struct {
@@ -15,6 +20,53 @@ type Runner struct {
 	client  *Client
 	ws      *WSClient
 	revoked bool
+
+	// activeRun is the backup being executed. The heartbeat goroutine reads
+	// it while the poll loop is busy inside executeBackup.
+	mu        sync.Mutex
+	activeRun string
+	activeCtx context.Context
+}
+
+// setActive marks runID as in progress until ctx ends or clearActive runs.
+func (r *Runner) setActive(ctx context.Context, runID string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.activeRun, r.activeCtx = runID, ctx
+}
+
+func (r *Runner) clearActive() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.activeRun, r.activeCtx = "", nil
+}
+
+// activeRunID returns the backup in progress. A run past its job timeout is
+// no longer vouched for, so a hung job cannot keep itself alive forever.
+func (r *Runner) activeRunID() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.activeCtx == nil || r.activeCtx.Err() != nil {
+		return ""
+	}
+	return r.activeRun
+}
+
+// heartbeatLoop reports liveness while the poll loop is busy with a job.
+// Revocation is left to the poll loop, which owns the stop decision.
+func (r *Runner) heartbeatLoop(ctx context.Context) {
+	ticker := time.NewTicker(heartbeatInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if err := r.client.Heartbeat(r.activeRunID()); err != nil {
+				log.Printf("heartbeat: %v", err)
+			}
+		}
+	}
 }
 
 // isRevokedError detects the server's revocation rejection. Only the exact
@@ -63,6 +115,10 @@ func (r *Runner) Run(ctx context.Context) {
 	ticker := time.NewTicker(r.cfg.PollInterval)
 	defer ticker.Stop()
 
+	hbCtx, stopHeartbeat := context.WithCancel(ctx)
+	defer stopHeartbeat()
+	go r.heartbeatLoop(hbCtx)
+
 	// Immediate first poll, then on every tick.
 	for {
 		r.pollOnce(ctx)
@@ -86,7 +142,7 @@ func (r *Runner) pollOnce(ctx context.Context) {
 	// Revocation stops the loop (safe state); anything else just logs and
 	// the work poll below retries on its own cadence (no log spam beyond
 	// the normal poll interval).
-	if err := r.client.Heartbeat(); err != nil {
+	if err := r.client.Heartbeat(""); err != nil {
 		if r.noteRevoked(err) {
 			log.Printf("heartbeat rejected: %v", err)
 			return
