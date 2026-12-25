@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { agentApi } from '@/services/api'
 import { useAuthStore } from '@/store/authStore'
 import { useUIStore } from '@/store/uiStore'
 import { usePermissions } from '@/hooks/usePermissions'
+import { useOptimisticQuery } from '@/hooks/useOptimisticQuery'
 import type { Agent, AgentLifecycle } from '@/types'
 import StatusBadge from '@/components/StatusBadge'
 import EmptyState from '@/components/EmptyState'
@@ -40,13 +41,13 @@ const SORT_PARAMS: Record<string, { sort: string; order: 'asc' | 'desc' }> = {
   'recently-seen': { sort: 'last_seen', order: 'desc' },
 }
 
+const EMPTY_LIST: { agents: Agent[]; total: number } = { agents: [], total: 0 }
+
 const AgentsPage = () => {
   const { currentOrg } = useAuthStore()
   const { addToast } = useUIStore()
   const { canAdmin } = usePermissions()
   const navigate = useNavigate()
-  const [agents, setAgents] = useState<Agent[]>([])
-  const [isLoading, setIsLoading] = useState(true)
   const [showRegister, setShowRegister] = useState(false)
   const [deleteId, setDeleteId] = useState<string | null>(null)
   const [revokeId, setRevokeId] = useState<string | null>(null)
@@ -54,50 +55,43 @@ const AgentsPage = () => {
   const [statusFilter, setStatusFilter] = useState<AgentLifecycle | ''>('')
   const [sort, setSort] = useState('name-asc')
   const [page, setPage] = useState(1)
-  const [total, setTotal] = useState(0)
 
   const debouncedSearch = useDebouncedValue(search, 300)
   const presence = useRealtimeStore((s) => s.presence)
   const agentsSeq = useRealtimeStore((s) => s.entitySeq.agents)
 
-  // Instant presence flips; full reload on register/remove.
+  const fetchAgents = useMemo(() => {
+    if (!currentOrg) return null
+    const sortParams = SORT_PARAMS[sort] ?? SORT_PARAMS['name-asc']
+    return async () => {
+      const res = await agentApi.list(currentOrg.id, {
+        page,
+        limit: PER_PAGE,
+        search: debouncedSearch || undefined,
+        lifecycle: statusFilter || undefined,
+        sort: sortParams.sort,
+        order: sortParams.order,
+      })
+      return { agents: res.data, total: res.total }
+    }
+  }, [currentOrg, page, debouncedSearch, statusFilter, sort])
+
+  const onLoadError = useCallback(() => addToast('error', 'Failed to load agents'), [addToast])
+  const { value, isLoading, reload: loadAgents, patchBase, mutate } = useOptimisticQuery(EMPTY_LIST, fetchAgents, onLoadError)
+  const { agents, total } = value
+
+  // Instant presence flips; reload on register/remove.
   useEffect(() => {
     if (!presence?.id) return
-    setAgents((prev) =>
-      prev.map((a) =>
+    patchBase((l) => ({
+      ...l,
+      agents: l.agents.map((a) =>
         a.id === presence.id ? { ...a, status: (presence.status as Agent['status']) ?? a.status, name: presence.name ?? a.name } : a,
       ),
-    )
-  }, [presence])
+    }))
+  }, [presence, patchBase])
 
-  // Wrapped so the fetch effects can depend on it; identity changes when any
-  // query input changes.
-  const loadAgents = useCallback(() => {
-    if (!currentOrg) return
-    setIsLoading(true)
-    const sortParams = SORT_PARAMS[sort] ?? SORT_PARAMS['name-asc']
-    agentApi.list(currentOrg.id, {
-      page,
-      limit: PER_PAGE,
-      search: debouncedSearch || undefined,
-      lifecycle: statusFilter || undefined,
-      sort: sortParams.sort,
-      order: sortParams.order,
-    })
-      .then((res) => {
-        setAgents(res.data)
-        setTotal(res.total)
-      })
-      .catch(() => addToast('error', 'Failed to load agents'))
-      .finally(() => setIsLoading(false))
-  }, [currentOrg, page, debouncedSearch, statusFilter, sort, addToast])
-
-  useEffect(() => {
-    loadAgents()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [agentsSeq])
-
-  useEffect(() => { loadAgents() }, [loadAgents])
+  useEffect(() => { loadAgents() }, [agentsSeq, loadAgents])
 
   // Any filter change resets to the first page.
   useEffect(() => { setPage(1) }, [debouncedSearch, statusFilter, sort])
@@ -108,11 +102,17 @@ const AgentsPage = () => {
 
   const handleRevoke = async () => {
     if (!currentOrg || !revokeId) return
+    setRevokeId(null)
     try {
-      await agentApi.revoke(currentOrg.id, revokeId)
+      await mutate({
+        keys: [revokeId],
+        patch: (l) => ({
+          ...l,
+          agents: l.agents.map((a) => (a.id === revokeId ? { ...a, lifecycle: 'REVOKED', status: 'OFFLINE' } : a)),
+        }),
+        request: () => agentApi.revoke(currentOrg.id, revokeId),
+      })
       addToast('success', 'Agent revoked — its credential no longer works')
-      setRevokeId(null)
-      loadAgents()
     } catch { addToast('error', 'Failed to revoke agent') }
   }
 
@@ -123,11 +123,17 @@ const AgentsPage = () => {
 
   const handleDelete = async () => {
     if (!currentOrg || !deleteId) return
+    setDeleteId(null)
     try {
-      await agentApi.delete(currentOrg.id, deleteId)
+      await mutate({
+        keys: [deleteId],
+        patch: (l) => {
+          const rest = l.agents.filter((a) => a.id !== deleteId)
+          return { agents: rest, total: l.total - (l.agents.length - rest.length) }
+        },
+        request: () => agentApi.delete(currentOrg.id, deleteId),
+      })
       addToast('success', 'Agent removed')
-      setDeleteId(null)
-      loadAgents()
     } catch { addToast('error', 'Failed to delete agent') }
   }
 

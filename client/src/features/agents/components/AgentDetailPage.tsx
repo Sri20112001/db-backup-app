@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { agentApi, machineApi, jobApi } from '@/services/api'
 import { useAuthStore } from '@/store/authStore'
 import { useUIStore } from '@/store/uiStore'
 import { usePermissions } from '@/hooks/usePermissions'
+import { useOptimisticQuery } from '@/hooks/useOptimisticQuery'
 import type { Agent, Machine, BackupJob } from '@/types'
 import StatusBadge from '@/components/StatusBadge'
 import { Page } from '@/components/Page'
@@ -13,53 +14,62 @@ import NewJobModal from '@/features/jobs/components/NewJobModal'
 import { formatRelative } from '@/utils/format'
 import { ChevronRight, Server, Loader2, Monitor, Archive, Pencil, Check, X } from 'lucide-react'
 
+interface AgentDetail {
+  agent: Agent | null
+  machines: Machine[]
+  jobs: BackupJob[]
+}
+
+const EMPTY_DETAIL: AgentDetail = { agent: null, machines: [], jobs: [] }
+
 const AgentDetailPage = () => {
   const { id } = useParams<{ id: string }>()
   const { currentOrg } = useAuthStore()
   const { addToast } = useUIStore()
   const { canOperate, canAdmin } = usePermissions()
   const navigate = useNavigate()
-  const [agent, setAgent] = useState<Agent | null>(null)
-  const [machines, setMachines] = useState<Machine[]>([])
-  const [jobs, setJobs] = useState<BackupJob[]>([])
-  const [isLoading, setIsLoading] = useState(true)
   const [showNew, setShowNew] = useState(false)
-  const [reloadKey, setReloadKey] = useState(0)
   const [editingName, setEditingName] = useState(false)
   const [draftName, setDraftName] = useState('')
-  const [isRenaming, setIsRenaming] = useState(false)
+
+  const fetchDetail = useMemo(() => {
+    if (!currentOrg || !id) return null
+    return async (): Promise<AgentDetail> => {
+      const [agent, machines, jobs] = await Promise.all([
+        agentApi.get(currentOrg.id, id),
+        machineApi.list(currentOrg.id),
+        jobApi.list(currentOrg.id, { limit: 200 }),
+      ])
+      return {
+        agent,
+        machines: machines.filter((machine) => machine.agent_id === id),
+        jobs: jobs.data.filter((job) => job.agent_id === id),
+      }
+    }
+  }, [currentOrg, id])
+
+  const onLoadError = useCallback(() => addToast('error', 'Failed to load agent'), [addToast])
+  const { value, isLoading, reload, mutate } = useOptimisticQuery(EMPTY_DETAIL, fetchDetail, onLoadError)
+  const { agent, machines, jobs } = value
   const pagedMachines = usePagination(machines, 4, id)
   const pagedJobs = usePagination(jobs, 4, id)
 
-  useEffect(() => {
-    if (!currentOrg || !id) return
-    setIsLoading(true)
-    Promise.all([
-      agentApi.get(currentOrg.id, id),
-      machineApi.list(currentOrg.id),
-      jobApi.list(currentOrg.id, { limit: 200 }),
-    ])
-      .then(([a, m, j]) => {
-        setAgent(a)
-        setMachines(m.filter((machine) => machine.agent_id === id))
-        setJobs(j.data.filter((job) => job.agent_id === id))
-      })
-      .catch(() => addToast('error', 'Failed to load agent'))
-      .finally(() => setIsLoading(false))
-  }, [currentOrg, id, reloadKey, addToast])
-
   const handleRename = async () => {
-    if (!currentOrg || !id || !draftName.trim()) return
-    setIsRenaming(true)
+    const name = draftName.trim()
+    if (!currentOrg || !id || !name) return
+    setEditingName(false)
     try {
-      const updated = await agentApi.rename(currentOrg.id, id, draftName.trim())
-      setAgent(updated)
-      setEditingName(false)
+      await mutate({
+        keys: [id],
+        patch: (d) => (d.agent ? { ...d, agent: { ...d.agent, name } } : d),
+        request: () => agentApi.rename(currentOrg.id, id, name),
+      })
       addToast('success', 'Agent renamed')
     } catch {
       addToast('error', 'Failed to rename agent')
-    } finally {
-      setIsRenaming(false)
+      // Bring back what they typed so they can try again.
+      setDraftName(name)
+      setEditingName(true)
     }
   }
 
@@ -105,9 +115,9 @@ const AgentDetailPage = () => {
                     }}
                     className="h-8 px-2 rounded-lg border border-surface-variant bg-surface-container-low text-[16px] text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
                   />
-                  <button type="button" disabled={isRenaming} onClick={() => void handleRename()} aria-label="Save name"
-                    className="p-1 rounded text-primary hover:bg-surface-container-high disabled:opacity-50">
-                    {isRenaming ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />}
+                  <button type="button" onClick={() => void handleRename()} aria-label="Save name"
+                    className="p-1 rounded text-primary hover:bg-surface-container-high">
+                    <Check size={15} />
                   </button>
                   <button type="button" onClick={() => setEditingName(false)} aria-label="Cancel rename"
                     className="p-1 rounded text-on-surface-variant hover:bg-surface-container-high">
@@ -235,7 +245,7 @@ const AgentDetailPage = () => {
       </div>
 
       {showNew && (
-        <NewJobModal onClose={() => setShowNew(false)} onSaved={() => setReloadKey((k) => k + 1)} />
+        <NewJobModal onClose={() => setShowNew(false)} onSaved={reload} />
       )}
     </Page>
   )

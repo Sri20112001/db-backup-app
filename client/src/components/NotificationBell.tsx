@@ -1,9 +1,11 @@
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, useMemo } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { Bell, CheckCheck, ArrowRight } from 'lucide-react'
 import { useAuthStore } from '../store/authStore'
 import { alertApi } from '../services/api'
 import { useRealtimeStore } from '../store/realtimeStore'
+import { useUIStore } from '../store/uiStore'
+import { useOptimisticQuery } from '../hooks/useOptimisticQuery'
 import type { Alert, AlertSeverity } from '../types'
 import { formatRelative } from '../utils/format'
 
@@ -13,55 +15,36 @@ const severityDot: Record<AlertSeverity, string> = {
   info: 'bg-info',
 }
 
+const NO_ALERTS: Alert[] = []
+
 const NotificationBell = () => {
   const { currentOrg } = useAuthStore()
   const navigate = useNavigate()
   const location = useLocation()
   const [open, setOpen] = useState(false)
-  const [items, setItems] = useState<Alert[]>([])
-  const [unreadCount, setUnreadCount] = useState(0)
-  const [isLoading, setIsLoading] = useState(false)
+  const addToast = useUIStore((s) => s.addToast)
   const wrapRef = useRef<HTMLDivElement>(null)
   const alertTick = useRealtimeStore((s) => s.alertTick)
   const notifyAlertsChanged = useRealtimeStore((s) => s.notifyAlertsChanged)
 
   // Cheap unread total (limit 1, read `total`). Refreshes on org change,
   // route change, and instantly on socket-pushed alerts.
-  useEffect(() => {
-    if (!currentOrg) {
-      setUnreadCount(0)
-      return
-    }
-    let cancelled = false
-    alertApi
-      .list(currentOrg.id, { unread: true, limit: 1 })
-      .then((res) => {
-        if (!cancelled) setUnreadCount(res.total)
-      })
-      .catch(() => {})
-    return () => {
-      cancelled = true
-    }
-  }, [currentOrg, location.pathname, alertTick])
+  const fetchUnread = useMemo(() => {
+    if (!currentOrg) return null
+    return () => alertApi.list(currentOrg.id, { unread: true, limit: 1 }).then((res) => res.total)
+  }, [currentOrg])
+  const { value: unread, reload: reloadUnread, mutate: mutateUnread } = useOptimisticQuery(0, fetchUnread)
+  const unreadCount = currentOrg ? unread : 0
 
   // Latest alerts for the panel — fetched on open, kept live via alertTick.
-  useEffect(() => {
-    if (!open || !currentOrg) return
-    let cancelled = false
-    setIsLoading(true)
-    alertApi
-      .list(currentOrg.id, { limit: 10, order: 'desc' })
-      .then((res) => {
-        if (!cancelled) setItems(res.data)
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (!cancelled) setIsLoading(false)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [open, currentOrg, alertTick])
+  const fetchItems = useMemo(() => {
+    if (!open || !currentOrg) return null
+    return () => alertApi.list(currentOrg.id, { limit: 10, order: 'desc' }).then((res) => res.data)
+  }, [open, currentOrg])
+  const { value: items, isLoading, reload: reloadItems, mutate: mutateItems } = useOptimisticQuery(NO_ALERTS, fetchItems)
+
+  useEffect(() => { reloadUnread() }, [location.pathname, alertTick, reloadUnread])
+  useEffect(() => { reloadItems() }, [alertTick, reloadItems])
 
   // Close on outside click or Escape; also close on navigation.
   useEffect(() => {
@@ -86,26 +69,34 @@ const NotificationBell = () => {
     setOpen(false)
   }, [location.pathname])
 
-  const handleOpenAlert = async (alert: Alert) => {
-    if (!currentOrg) return
+  // Updates the badge and the list together for one request.
+  const markRead = async (request: Promise<unknown>, unreadAfter: number, isRead: (a: Alert) => boolean) => {
     try {
-      if (!alert.read) await alertApi.markRead(currentOrg.id, alert.id)
+      await Promise.all([
+        mutateUnread({ keys: [], patch: (n) => Math.min(n, unreadAfter), request: () => request }),
+        mutateItems({
+          keys: [],
+          patch: (list) => list.map((a) => (isRead(a) ? { ...a, read: true } : a)),
+          request: () => request,
+        }),
+      ])
+      notifyAlertsChanged()
     } catch {
-      // Navigation still proceeds — read state is cosmetic.
+      addToast('error', 'Failed to mark as read')
     }
-    notifyAlertsChanged()
+  }
+
+  const handleOpenAlert = (alert: Alert) => {
+    if (!currentOrg) return
+    if (!alert.read) {
+      void markRead(alertApi.markRead(currentOrg.id, alert.id), Math.max(0, unreadCount - 1), (a) => a.id === alert.id)
+    }
     navigate('/alerts')
   }
 
-  const handleMarkAllRead = async () => {
+  const handleMarkAllRead = () => {
     if (!currentOrg) return
-    try {
-      await alertApi.markAllRead(currentOrg.id)
-      setItems((prev) => prev.map((a) => ({ ...a, read: true })))
-      notifyAlertsChanged()
-    } catch {
-      // Badge refreshes from the next tick regardless.
-    }
+    void markRead(alertApi.markAllRead(currentOrg.id), 0, () => true)
   }
 
   return (

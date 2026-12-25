@@ -21,6 +21,7 @@ export function useDashboardData() {
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [preflight, setPreflight] = useState<PreflightState | null>(null)
+  const [startingIds, setStartingIds] = useState<string[]>([])
 
   const jobsSeq = useRealtimeStore((s) => s.entitySeq.jobs)
   const presenceSeq = useRealtimeStore((s) => s.presenceSeq)
@@ -110,7 +111,7 @@ export function useDashboardData() {
     }
   }
 
-  const handleRunNow = async (jobId: string, jobName: string) => {
+  const checkAndRun = async (jobId: string, jobName: string) => {
     if (!currentOrg) return
     // Run preflight first
     try {
@@ -125,5 +126,22 @@ export function useDashboardData() {
     await doRunNow(jobId, jobName)
   }
 
-  return { overview, health, isLoading, isRefreshing, error, preflight, setPreflight, loadDashboard, handleRunNow, doRunNow }
+  // Marks the job as starting from the click until the server has answered.
+  const whileStarting = (start: typeof doRunNow) => async (jobId: string, jobName: string) => {
+    if (startingIds.includes(jobId)) return
+    setStartingIds((ids) => [...ids, jobId])
+    try {
+      await start(jobId, jobName)
+    } finally {
+      setStartingIds((ids) => ids.filter((id) => id !== jobId))
+    }
+  }
+
+  return {
+    overview, health, isLoading, isRefreshing, error,
+    preflight, setPreflight,
+    startingIds, loadDashboard,
+    handleRunNow: whileStarting(checkAndRun),
+    doRunNow: whileStarting(doRunNow),
+  }
 }

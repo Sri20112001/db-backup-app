@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { notificationApi } from '@/services/api'
 import { useAuthStore } from '@/store/authStore'
 import { useUIStore } from '@/store/uiStore'
 import { usePermissions } from '@/hooks/usePermissions'
+import { useOptimisticQuery } from '@/hooks/useOptimisticQuery'
 import type { NotificationSettings, AlertSeverity, UserNotificationPrefs } from '@/types'
 import { Loader2, Send, Webhook, Moon, Gauge, Mail } from 'lucide-react'
 
@@ -13,13 +14,22 @@ const NotificationsSection = () => {
   const { addToast } = useUIStore()
   const { canAdmin } = usePermissions()
   const [settings, setSettings] = useState<NotificationSettings | null>(null)
-  const [prefs, setPrefs] = useState<UserNotificationPrefs | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [webhookSecret, setWebhookSecret] = useState('')
-  const [isLoading, setIsLoading] = useState(true)
+  const [isLoadingSettings, setIsLoadingSettings] = useState(true)
   const [isSaving, setIsSaving] = useState(false)
-  const [isSavingPrefs, setIsSavingPrefs] = useState(false)
   const [isTesting, setIsTesting] = useState(false)
+
+  // The caller's own preferences load apart from the organization form, so
+  // saving one never resets unsaved typing in the other.
+  const onPrefsError = useCallback((e: unknown) => {
+    const msg = e instanceof Error ? e.message : 'unknown error'
+    setLoadError(msg)
+    addToast('error', `Failed to load email preferences: ${msg}`)
+  }, [addToast])
+  const { value: prefs, isLoading: isLoadingPrefs, reload: reloadPrefs, mutate } =
+    useOptimisticQuery<UserNotificationPrefs | null>(null, notificationApi.getMyPrefs, onPrefsError)
+  const isLoading = isLoadingSettings || isLoadingPrefs
 
   useEffect(() => {
     if (!currentOrg) return
@@ -29,19 +39,16 @@ const NotificationsSection = () => {
 
   const load = () => {
     if (!currentOrg) return
-    setIsLoading(true)
+    setIsLoadingSettings(true)
     setLoadError(null)
-    Promise.all([
-      notificationApi.getSettings(currentOrg.id),
-      notificationApi.getMyPrefs(),
-    ])
-      .then(([s, p]) => { setSettings(s); setPrefs(p) })
+    notificationApi.getSettings(currentOrg.id)
+      .then(setSettings)
       .catch((e: unknown) => {
         const msg = e instanceof Error ? e.message : 'unknown error'
         setLoadError(msg)
         addToast('error', `Failed to load notification settings: ${msg}`)
       })
-      .finally(() => setIsLoading(false))
+      .finally(() => setIsLoadingSettings(false))
   }
 
   const handleSave = async (e: React.FormEvent) => {
@@ -85,15 +92,16 @@ const NotificationsSection = () => {
   }
 
   const handleSavePrefs = async (next: { email_enabled?: boolean; min_severity?: AlertSeverity }) => {
-    setIsSavingPrefs(true)
     try {
-      const saved = await notificationApi.updateMyPrefs(next)
-      setPrefs(saved)
+      await mutate({
+        keys: ['prefs'],
+        patch: (p) => p && { ...p, ...next },
+        request: () => notificationApi.updateMyPrefs(next),
+        commit: (_, saved) => saved,
+      })
       addToast('success', 'Email preferences saved')
     } catch (err: unknown) {
       addToast('error', err instanceof Error ? err.message : 'Failed to save preferences')
-    } finally {
-      setIsSavingPrefs(false)
     }
   }
 
@@ -117,7 +125,7 @@ const NotificationsSection = () => {
         <p className="text-[12.5px] text-on-surface-variant max-w-md">{loadError ?? 'The server returned an unexpected response.'}</p>
         <button
           type="button"
-          onClick={load}
+          onClick={() => { load(); reloadPrefs() }}
           className="px-4 h-9 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary/90 transition-colors"
         >
           Retry
@@ -273,7 +281,6 @@ const NotificationsSection = () => {
             <input
               type="checkbox"
               checked={prefs.email_enabled}
-              disabled={isSavingPrefs}
               onChange={(e) => handleSavePrefs({ email_enabled: e.target.checked })}
               className="w-4 h-4 rounded accent-primary"
             />
@@ -283,7 +290,6 @@ const NotificationsSection = () => {
             <label className={labelCls}>Minimum Severity</label>
             <select
               value={prefs.min_severity}
-              disabled={isSavingPrefs}
               onChange={(e) => handleSavePrefs({ min_severity: e.target.value as AlertSeverity })}
               className={inputCls}
             >

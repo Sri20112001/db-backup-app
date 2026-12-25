@@ -23,6 +23,8 @@ const MAX_JOBS = 5
 interface JobsPanelProps {
   health: JobHealth[]
   isLoading: boolean
+  /** Jobs with a Run Now request in progress. */
+  startingIds: string[]
   /** Omitted when the user's role cannot run jobs. */
   onRunNow?: (jobId: string, jobName: string) => void
   /** Omitted when the user's role cannot create jobs. */
@@ -39,7 +41,7 @@ const byRecency = (a: JobHealth, b: JobHealth) =>
 // Unified job list: health status, RPO/SLA posture, freshness, and run
 // actions in one rail. Preview is deliberately short — the most recent
 // workloads only; /jobs has the full filterable list.
-const JobsPanel = ({ health, isLoading, onRunNow, onNewJob, onSelectJob, onViewAll }: JobsPanelProps) => (
+const JobsPanel = ({ health, isLoading, startingIds, onRunNow, onNewJob, onSelectJob, onViewAll }: JobsPanelProps) => (
   <div className="flex flex-col flex-1 min-h-0 rounded-lg bg-surface-container-lowest shadow-sm overflow-hidden border border-surface-variant">
     <div className="px-4 py-2.5 bg-surface-container-low/30 flex items-center justify-between shrink-0">
       <div className="flex items-center gap-2">
@@ -118,11 +120,12 @@ const JobsPanel = ({ health, isLoading, onRunNow, onNewJob, onSelectJob, onViewA
               <button
                 type="button"
                 onClick={(e) => { e.stopPropagation(); onRunNow(job.job_id, job.job_name) }}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/10 text-primary hover:bg-primary hover:text-on-primary transition-all duration-200 shrink-0 text-[12px] font-medium"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/10 text-primary hover:bg-primary hover:text-on-primary transition-all duration-200 shrink-0 disabled:opacity-50 text-[12px] font-medium"
                 title="Run now (with pre-flight check)"
+                disabled={startingIds.includes(job.job_id)}
               >
                 <Play size={12} className="fill-current" />
-                Run
+                {startingIds.includes(job.job_id) ? 'Starting…' : 'Run'}
               </button>
             )}
           </div>
