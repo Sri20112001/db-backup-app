@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { runApi } from '@/services/api'
 import { useAuthStore } from '@/store/authStore'
 import { useUIStore } from '@/store/uiStore'
@@ -16,6 +16,7 @@ import SearchInput from '@/components/ui/SearchInput'
 import SortableTh from '@/components/ui/SortableTh'
 import { Page, PageHeader } from '@/components/Page'
 import { useDebouncedValue } from '@/hooks/useDebouncedValue'
+import { useOptimisticQuery } from '@/hooks/useOptimisticQuery'
 import type { SortDir } from '@/hooks/useSort'
 import { exportToCsv } from '@/utils/exportCsv'
 
@@ -30,17 +31,16 @@ const STATUS_FILTERS: { label: string; value: BackupRunStatus | '' }[] = [
 const RUN_SORT_KEYS = ['job', 'started', 'duration', 'uploaded'] as const
 type RunSortKey = (typeof RUN_SORT_KEYS)[number]
 
+const EMPTY_LIST: { runs: BackupRun[]; total: number } = { runs: [], total: 0 }
+
 const HistoryPage = () => {
   const { currentOrg } = useAuthStore()
   const { addToast, openRunDetail, runDetailId } = useUIStore()
-  const [runs, setRuns] = useState<BackupRun[]>([])
-  const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
   const [statusFilter, setStatusFilter] = useState<BackupRunStatus | ''>('')
   const [search, setSearch] = useState('')
   const [sortKey, setSortKey] = useState<RunSortKey>('started')
   const [sortDir, setSortDir] = useState<SortDir>('desc')
-  const [isLoading, setIsLoading] = useState(true)
   const [inspectorOpen, setInspectorOpen] = useState(false)
   const [inspectTarget, setInspectTarget] = useState<{ checksum?: string; jobName?: string }>({})
   const limit = 50
@@ -54,25 +54,24 @@ const HistoryPage = () => {
     setPage(1)
   }
 
-  // Wrapped so the fetch effects can depend on it; identity changes when any
-  // query input changes.
-  const loadHistory = useCallback(() => {
-    if (!currentOrg) return
-    setIsLoading(true)
-    runApi.list(currentOrg.id, {
-      status: statusFilter || undefined,
-      search: debouncedSearch || undefined,
-      sort: sortKey,
-      order: sortDir,
-      page,
-      limit,
-    })
-      .then((res) => { setRuns(res.data); setTotal(res.total) })
-      .catch(() => addToast('error', 'Failed to load history'))
-      .finally(() => setIsLoading(false))
-  }, [currentOrg, statusFilter, page, debouncedSearch, sortKey, sortDir, limit, addToast])
+  const fetchHistory = useMemo(() => {
+    if (!currentOrg) return null
+    return async () => {
+      const res = await runApi.list(currentOrg.id, {
+        status: statusFilter || undefined,
+        search: debouncedSearch || undefined,
+        sort: sortKey,
+        order: sortDir,
+        page,
+        limit,
+      })
+      return { runs: res.data, total: res.total }
+    }
+  }, [currentOrg, statusFilter, page, debouncedSearch, sortKey, sortDir, limit])
 
-  useEffect(() => { loadHistory() }, [loadHistory])
+  const onLoadError = useCallback(() => addToast('error', 'Failed to load history'), [addToast])
+  const { value, isLoading, reload: loadHistory, patchBase } = useOptimisticQuery(EMPTY_LIST, fetchHistory, onLoadError)
+  const { runs, total } = value
 
   // Live patches: merge known rows in place, refetch when an unseen run
   // appears (new scheduled/manual run on page 1).
@@ -84,7 +83,7 @@ const HistoryPage = () => {
       if (page === 1) loadHistory()
       return
     }
-    setRuns((prev) => mergeRunPatch(prev, lastRunEvent))
+    patchBase((l) => ({ ...l, runs: mergeRunPatch(l.runs, lastRunEvent) }))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lastRunEvent])
 

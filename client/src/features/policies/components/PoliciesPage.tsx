@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { policyApi, jobApi } from '@/services/api'
 import { useAuthStore } from '@/store/authStore'
 import { useUIStore } from '@/store/uiStore'
 import { usePermissions } from '@/hooks/usePermissions'
+import { useOptimisticQuery } from '@/hooks/useOptimisticQuery'
 import type { BackupPolicy } from '@/types'
 import EmptyState from '@/components/EmptyState'
 import ConfirmDialog from '@/components/ConfirmDialog'
@@ -23,39 +24,42 @@ const blankForm = {
 const inputCls =
   'w-full h-9 px-3 rounded-lg border border-surface-variant bg-surface-container-low text-[13px] text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all'
 
+interface PolicyList {
+  policies: BackupPolicy[]
+  attachedCounts: Record<string, number>
+}
+
+const EMPTY_LIST: PolicyList = { policies: [], attachedCounts: {} }
+
 const PoliciesPage = () => {
   const { currentOrg } = useAuthStore()
   const { addToast } = useUIStore()
   const { canOperate, canAdmin } = usePermissions()
-  const [policies, setPolicies] = useState<BackupPolicy[]>([])
-  const [attachedCounts, setAttachedCounts] = useState<Record<string, number>>({})
   const [search, setSearch] = useState('')
-  const [isLoading, setIsLoading] = useState(true)
   const [showModal, setShowModal] = useState(false)
   const [editing, setEditing] = useState<BackupPolicy | null>(null)
   const [form, setForm] = useState(blankForm)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [deleteId, setDeleteId] = useState<string | null>(null)
 
-  // Wrapped so the fetch effect can depend on it; identity only changes when
-  // the org (or toast fn) does.
-  const load = useCallback(() => {
-    if (!currentOrg) return
-    setIsLoading(true)
-    Promise.all([policyApi.list(currentOrg.id), jobApi.list(currentOrg.id, { limit: 200 })])
-      .then(([p, jobsRes]) => {
-        setPolicies(p)
-        const counts: Record<string, number> = {}
-        for (const j of jobsRes.data) {
-          if (j.policy_id) counts[j.policy_id] = (counts[j.policy_id] ?? 0) + 1
-        }
-        setAttachedCounts(counts)
-      })
-      .catch(() => addToast('error', 'Failed to load policies'))
-      .finally(() => setIsLoading(false))
-  }, [currentOrg, addToast])
+  const fetchPolicies = useMemo(() => {
+    if (!currentOrg) return null
+    return async (): Promise<PolicyList> => {
+      const [policies, jobs] = await Promise.all([
+        policyApi.list(currentOrg.id),
+        jobApi.list(currentOrg.id, { limit: 200 }),
+      ])
+      const attachedCounts: Record<string, number> = {}
+      for (const j of jobs.data) {
+        if (j.policy_id) attachedCounts[j.policy_id] = (attachedCounts[j.policy_id] ?? 0) + 1
+      }
+      return { policies, attachedCounts }
+    }
+  }, [currentOrg])
 
-  useEffect(() => { load() }, [load])
+  const onLoadError = useCallback(() => addToast('error', 'Failed to load policies'), [addToast])
+  const { value, isLoading, reload: load, mutate } = useOptimisticQuery(EMPTY_LIST, fetchPolicies, onLoadError)
+  const { policies, attachedCounts } = value
 
   const openAdd = () => {
     setEditing(null)
@@ -110,11 +114,14 @@ const PoliciesPage = () => {
 
   const handleDelete = async () => {
     if (!currentOrg || !deleteId) return
+    setDeleteId(null)
     try {
-      await policyApi.delete(currentOrg.id, deleteId)
+      await mutate({
+        keys: [deleteId],
+        patch: (l) => ({ ...l, policies: l.policies.filter((p) => p.id !== deleteId) }),
+        request: () => policyApi.delete(currentOrg.id, deleteId),
+      })
       addToast('success', 'Policy deleted — attached jobs fell back to their own settings')
-      setDeleteId(null)
-      load()
     } catch {
       addToast('error', 'Failed to delete policy')
     }

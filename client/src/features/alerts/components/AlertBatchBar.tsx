@@ -1,6 +1,5 @@
 interface AlertBatchBarProps {
   selectedCount: number
-  isBatchProcessing: boolean
   onAck: () => void
   onResolve: () => void
   onMarkRead: () => void
@@ -9,7 +8,6 @@ interface AlertBatchBarProps {
 
 export const AlertBatchBar = ({
   selectedCount,
-  isBatchProcessing,
   onAck,
   onResolve,
   onMarkRead,
@@ -28,25 +26,22 @@ export const AlertBatchBar = ({
       <div className="flex items-center gap-2">
         <button
           type="button"
-          disabled={isBatchProcessing}
           onClick={onAck}
-          className="px-3 py-1.5 rounded-lg bg-surface-container-lowest/20 hover:bg-surface-container-lowest/30 text-[12.5px] font-medium transition-colors disabled:opacity-50"
+          className="px-3 py-1.5 rounded-lg bg-surface-container-lowest/20 hover:bg-surface-container-lowest/30 text-[12.5px] font-medium transition-colors"
         >
           Acknowledge
         </button>
         <button
           type="button"
-          disabled={isBatchProcessing}
           onClick={onResolve}
-          className="px-3 py-1.5 rounded-lg bg-surface-container-lowest/20 hover:bg-surface-container-lowest/30 text-[12.5px] font-medium transition-colors disabled:opacity-50"
+          className="px-3 py-1.5 rounded-lg bg-surface-container-lowest/20 hover:bg-surface-container-lowest/30 text-[12.5px] font-medium transition-colors"
         >
           Resolve
         </button>
         <button
           type="button"
-          disabled={isBatchProcessing}
           onClick={onMarkRead}
-          className="px-3 py-1.5 rounded-lg bg-surface-container-lowest/20 hover:bg-surface-container-lowest/30 text-[12.5px] font-medium transition-colors disabled:opacity-50"
+          className="px-3 py-1.5 rounded-lg bg-surface-container-lowest/20 hover:bg-surface-container-lowest/30 text-[12.5px] font-medium transition-colors"
         >
           Mark Read
         </button>

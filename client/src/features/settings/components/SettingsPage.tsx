@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { memberApi, authApi } from '@/services/api'
 import { useAuthStore } from '@/store/authStore'
 import { useUIStore } from '@/store/uiStore'
 import { usePermissions } from '@/hooks/usePermissions'
+import { useOptimisticQuery } from '@/hooks/useOptimisticQuery'
 import type { OrganizationMember, MemberRole } from '@/types'
 import { UserPlus, UserMinus, Loader2 } from 'lucide-react'
 import ConfirmDialog from '@/components/ConfirmDialog'
@@ -20,30 +21,26 @@ const roleColor: Record<MemberRole, string> = {
   VIEWER: 'bg-surface-variant text-on-surface-variant',
 }
 
+const NO_MEMBERS: OrganizationMember[] = []
+
 const SettingsPage = () => {
   const { currentOrg, user } = useAuthStore()
   const { addToast } = useUIStore()
   const { canAdmin } = usePermissions()
   const [tab, setTab] = useState(0)
-  const [members, setMembers] = useState<OrganizationMember[]>([])
+  const fetchMembers = useMemo(
+    () => (currentOrg && tab === 1 ? () => memberApi.list(currentOrg.id) : null),
+    [currentOrg, tab],
+  )
+  const onLoadError = useCallback(() => addToast('error', 'Failed to load members'), [addToast])
+  const { value: members, isLoading, reload: loadMembers, mutate } = useOptimisticQuery(NO_MEMBERS, fetchMembers, onLoadError)
   const pagedMembers = usePagination(members, 8, currentOrg?.id ?? '')
-  const [isLoading, setIsLoading] = useState(false)
   const [showInvite, setShowInvite] = useState(false)
   const [inviteForm, setInviteForm] = useState({ email: '', name: '', password: '', role: 'VIEWER' as MemberRole })
   const [removing, setRemoving] = useState<OrganizationMember | null>(null)
   const [isInviting, setIsInviting] = useState(false)
   const [pwForm, setPwForm] = useState({ current: '', next: '', confirm: '' })
   const [isPwLoading, setIsPwLoading] = useState(false)
-
-  // Wrapped so the fetch effect can depend on it; identity only changes when
-  // the org (or toast fn) does.
-  const loadMembers = useCallback(() => {
-    if (!currentOrg) return
-    setIsLoading(true)
-    memberApi.list(currentOrg.id).then(setMembers).catch(() => addToast('error', 'Failed to load members')).finally(() => setIsLoading(false))
-  }, [currentOrg, addToast])
-
-  useEffect(() => { if (tab === 1) loadMembers() }, [tab, loadMembers])
 
   const handleInvite = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -62,9 +59,12 @@ const SettingsPage = () => {
   const handleRoleChange = async (userId: string, role: MemberRole) => {
     if (!currentOrg) return
     try {
-      await memberApi.updateRole(currentOrg.id, userId, role)
+      await mutate({
+        keys: [userId],
+        patch: (list) => list.map((m) => (m.user_id === userId ? { ...m, role } : m)),
+        request: () => memberApi.updateRole(currentOrg.id, userId, role),
+      })
       addToast('success', 'Role updated')
-      loadMembers()
     } catch (err: unknown) { addToast('error', err instanceof Error ? err.message : 'Failed to update role') }
   }
 
@@ -73,9 +73,12 @@ const SettingsPage = () => {
     const userId = removing.user_id
     setRemoving(null)
     try {
-      await memberApi.remove(currentOrg.id, userId)
+      await mutate({
+        keys: [userId],
+        patch: (list) => list.filter((m) => m.user_id !== userId),
+        request: () => memberApi.remove(currentOrg.id, userId),
+      })
       addToast('success', 'Member removed')
-      loadMembers()
     } catch (err: unknown) { addToast('error', err instanceof Error ? err.message : 'Failed to remove member') }
   }
 

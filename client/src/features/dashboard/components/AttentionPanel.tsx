@@ -7,6 +7,8 @@ interface AttentionPanelProps {
   failedJobs: JobHealth[]
   anomalies: SizeAnomaly[]
   isLoading: boolean
+  /** Jobs with a Run Now request in progress. */
+  startingIds: string[]
   /** Omitted when the user's role cannot run jobs. */
   onRunNow?: (jobId: string, jobName: string) => void
   onSelectJob: (jobId: string) => void
@@ -15,7 +17,7 @@ interface AttentionPanelProps {
 
 // Actionable issues lane: failed/warning jobs (with instant run + details)
 // and backup-size anomalies. Collapses to a slim all-clear strip when empty.
-const AttentionPanel = ({ failedJobs, anomalies, isLoading, onRunNow, onSelectJob, onReviewAlerts }: AttentionPanelProps) => {
+const AttentionPanel = ({ failedJobs, anomalies, isLoading, startingIds, onRunNow, onSelectJob, onReviewAlerts }: AttentionPanelProps) => {
   // While the first load is in flight we have no data yet — show a neutral
   // placeholder rather than a premature (and false) all-clear.
   if (isLoading) {
@@ -78,11 +80,12 @@ const AttentionPanel = ({ failedJobs, anomalies, isLoading, onRunNow, onSelectJo
                 <button
                   type="button"
                   onClick={() => onRunNow(job.job_id, job.job_name)}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/10 text-primary hover:bg-primary hover:text-on-primary transition-all duration-200 shrink-0 text-[12px] font-medium"
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/10 text-primary hover:bg-primary hover:text-on-primary transition-all duration-200 shrink-0 disabled:opacity-50 text-[12px] font-medium"
                   title="Run now (with pre-flight check)"
+                  disabled={startingIds.includes(job.job_id)}
                 >
                   <Play size={12} className="fill-current" />
-                  Retry
+                  {startingIds.includes(job.job_id) ? 'Starting…' : 'Retry'}
                 </button>
               )}
               <button

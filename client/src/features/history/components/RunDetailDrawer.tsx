@@ -58,10 +58,10 @@ const RunDetailDrawer = ({ runId }: { runId: string }) => {
 
   const handleCancel = async () => {
     if (!currentOrg || !run) return
+    closeRunDetail()
     try {
       await runApi.cancel(currentOrg.id, run.id)
       addToast('success', run.status === 'PENDING' ? 'Backup cancelled' : 'Cancelling — the agent stops at the next safe point')
-      closeRunDetail()
     } catch (err: unknown) {
       addToast('error', err instanceof Error ? err.message : 'Failed to cancel backup')
     }

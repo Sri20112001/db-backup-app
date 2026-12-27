@@ -428,7 +428,7 @@ const ConnectionDetailPage = () => {
           agents={agents}
           editing={c}
           onClose={() => setShowEdit(false)}
-          onSaved={() => { setShowEdit(false); load() }}
+          onSaved={() => { setShowEdit(false); load(true) }}
         />
       )}
     </Page>

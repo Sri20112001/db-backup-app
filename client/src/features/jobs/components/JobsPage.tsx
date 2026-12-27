@@ -44,6 +44,7 @@ const JobsPage = () => {
     setPage,
     total,
     counts,
+    startingIds,
     loadJobs,
     runJobNow,
     toggleJob,
@@ -157,6 +158,7 @@ const JobsPage = () => {
             <JobRowCard
               key={job.id}
               job={job}
+              isStarting={startingIds.includes(job.id)}
               onOpen={(id) => navigate(`/jobs/${id}`)}
               onRunNow={(j) => void runJobNow(j)}
               onToggle={(j) => void toggleJob(j)}
