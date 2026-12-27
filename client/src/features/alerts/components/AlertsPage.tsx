@@ -137,22 +137,20 @@ const AlertsPage = () => {
   // Runs one action over the selection. Alerts that failed go back to their
   // old state and are selected again so the user can see which ones and retry.
   const runBatch = async (
-    action: (orgId: string, id: string) => Promise<unknown>,
+    action: 'ack' | 'resolve' | 'read',
     change: (alert: Alert) => Alert,
     done: string,
   ) => {
     if (!currentOrg || selectedIds.length === 0) return
     const ids = selectedIds
     setSelectedIds([])
-    const failed = await mutate({
+    const updated = await mutate({
       keys: ids,
       patch: (l) => updateAlerts(l, change, ids),
-      request: async () => {
-        const results = await Promise.allSettled(ids.map((id) => action(currentOrg.id, id)))
-        return ids.filter((_, i) => results[i].status === 'rejected')
-      },
-      commit: (l, failedIds) => updateAlerts(l, change, ids.filter((id) => !failedIds.includes(id))),
+      request: () => alertApi.bulk(currentOrg.id, ids, action),
+      commit: (l, saved) => updateAlerts(l, (a) => saved.find((s) => s.id === a.id) ?? a),
     })
+    const failed = ids.filter((id) => !updated.some((a) => a.id === id))
     const ok = ids.length - failed.length
     if (failed.length === 0) addToast('success', `${ok} ${ok === 1 ? 'alert' : 'alerts'} ${done}`)
     else if (ok === 0) addToast('error', `None of the ${failed.length} selected alerts could be ${done}`)
@@ -161,9 +159,9 @@ const AlertsPage = () => {
     if (ok > 0) notifyAlertsChanged()
   }
 
-  const handleBatchAck = () => runBatch(alertApi.ack, acknowledge, 'acknowledged')
-  const handleBatchResolve = () => runBatch(alertApi.resolve, resolve, 'resolved')
-  const handleBatchMarkRead = () => runBatch(alertApi.markRead, markRead, 'marked as read')
+  const handleBatchAck = () => runBatch('ack', acknowledge, 'acknowledged')
+  const handleBatchResolve = () => runBatch('resolve', resolve, 'resolved')
+  const handleBatchMarkRead = () => runBatch('read', markRead, 'marked as read')
 
   const handleExportCsv = () => {
     if (alerts.length === 0) {

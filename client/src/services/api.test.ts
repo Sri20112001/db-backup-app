@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { authApi, orgApi } from './api'
+import { alertApi, authApi, orgApi } from './api'
 import { useAuthStore } from '../store/authStore'
 import { LOGIN_URL } from '../CONSTANTS'
 
@@ -148,5 +148,18 @@ describe('api auth retry', () => {
     expect(a).toEqual([])
     expect(b).toEqual([])
     expect(apiCalls(calls).filter((u) => u.includes('/auth/refresh'))).toHaveLength(1)
+  })
+})
+
+describe('bulk alert actions', () => {
+  it('splits large selections and keeps what succeeded when one part fails', async () => {
+    seedAuth('tok', 'ref')
+    const calls = mockFetch([
+      { status: 200, body: { updated: [{ id: 'a0' }] } },
+      { status: 500, body: { error: 'failed' } },
+    ])
+    const ids = Array.from({ length: 201 }, (_, i) => `a${i}`)
+    expect(await alertApi.bulk('org', ids, 'ack')).toEqual([{ id: 'a0' }])
+    expect(calls).toHaveLength(2)
   })
 })

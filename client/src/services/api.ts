@@ -330,6 +330,9 @@ export const restoreApi = {
     }),
 }
 
+// Most alerts the server accepts in one bulk request.
+const BULK_ALERT_LIMIT = 200
+
 // Alerts
 export const alertApi = {
   list: (orgId: string, params?: ListParams) =>
@@ -342,6 +345,17 @@ export const alertApi = {
     request<Alert>(`/organizations/${orgId}/alerts/${id}/ack`, { method: 'POST' }),
   resolve: (orgId: string, id: string) =>
     request<Alert>(`/organizations/${orgId}/alerts/${id}/resolve`, { method: 'POST' }),
+  // Returns the alerts that now have the new state. The rest were not changed.
+  bulk: async (orgId: string, ids: string[], action: 'ack' | 'resolve' | 'read'): Promise<Alert[]> => {
+    const requests = []
+    for (let i = 0; i < ids.length; i += BULK_ALERT_LIMIT) {
+      requests.push(request<{ updated: Alert[] }>(`/organizations/${orgId}/alerts/bulk`, {
+        method: 'POST', body: JSON.stringify({ ids: ids.slice(i, i + BULK_ALERT_LIMIT), action }),
+      }))
+    }
+    const results = await Promise.allSettled(requests)
+    return results.flatMap((r) => (r.status === 'fulfilled' ? r.value.updated : []))
+  },
 }
 
 // Notification settings (org-level) + per-user email prefs
