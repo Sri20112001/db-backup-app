@@ -87,6 +87,8 @@ Both the server and the agent read their settings from `.env` files, which are p
 - Copy `agent/agent.env.example` → `agent/agent.env`. It must define `AGENT_SERVER` (e.g. `http://localhost:7541/vaultguard/api`), plus any database credentials the agent needs (`AGENT_PG_PASSWORD`, `AGENT_MSSQL_*`, `AGENT_MONGO_URI`).
 - For `docker compose up`, copy `.env.example` → `.env` at the repo root instead (the compose file refuses to start without real secrets — see `docker-compose.yml`).
 
+**Windows shortcut:** once those files are filled in, run `dev.bat` (or `.\dev.ps1` from PowerShell) in the VaultGuard folder. It starts the server, dashboard, and agent together, so you can skip to step 5.
+
 ### 2. Start the Backend Server (The Brain)
 The server handles the central database, scheduling, and tracking.
 1. Open a terminal or command prompt (search for `cmd` or `terminal` on your computer).
