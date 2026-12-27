@@ -58,17 +58,17 @@ func TestSchedulerFiresOnSQLite(t *testing.T) {
 		return n
 	}
 
-	s.fire(&job, boundary)
+	s.fire(&job, boundary, s.loadRunState([]models.BackupJob{job}))
 	if n := count(); n != 1 {
 		t.Fatalf("scheduled run was not created: got %d runs", n)
 	}
 	// Finish it so only the unique index can stop a repeat of the boundary.
 	database.Model(&models.BackupRun{}).Where("backup_job_id = ?", job.ID).Update("status", models.RunCompleted)
-	s.fire(&job, boundary)
+	s.fire(&job, boundary, s.loadRunState([]models.BackupJob{job}))
 	if n := count(); n != 1 {
 		t.Errorf("same boundary fired twice: got %d runs", n)
 	}
-	s.fire(&job, boundary.Add(time.Minute))
+	s.fire(&job, boundary.Add(time.Minute), s.loadRunState([]models.BackupJob{job}))
 	if n := count(); n != 2 {
 		t.Errorf("next boundary did not fire: got %d runs", n)
 	}

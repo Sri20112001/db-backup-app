@@ -19,6 +19,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/backup-saas/server/internal/cache"
 	"github.com/backup-saas/server/internal/models"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -28,10 +29,20 @@ import (
 type StorageHandler struct {
 	db            *gorm.DB
 	encryptionKey []byte
+	targets       *cache.Cache[uuid.UUID, []models.StorageTarget] // by organization
+	regions       *cache.Cache[string, []models.S3Region]         // one global list
 }
 
+// regionsKey is the only key in the regions cache: the list is not per-org.
+const regionsKey = "active"
+
 func NewStorageHandler(db *gorm.DB, encryptionKey []byte) *StorageHandler {
-	return &StorageHandler{db: db, encryptionKey: encryptionKey}
+	return &StorageHandler{
+		db:            db,
+		encryptionKey: encryptionKey,
+		targets:       cache.New[uuid.UUID, []models.StorageTarget](time.Minute),
+		regions:       cache.New[string, []models.S3Region](10 * time.Minute),
+	}
 }
 
 type createStorageRequest struct {
@@ -48,12 +59,21 @@ type createStorageRequest struct {
 
 func (h *StorageHandler) List(c *gin.Context) {
 	orgID := c.MustGet("org_id").(uuid.UUID)
-	var targets []models.StorageTarget
-	h.db.Where("organization_id = ?", orgID).Find(&targets)
-	// Transient UI flag — the encrypted values themselves never leave the
-	// server (json:"-"); claims unwrap them per-job instead.
-	for i := range targets {
-		targets[i].HasCredentials = targets[i].EncryptedAccessKey != "" || targets[i].EncryptedSecretKey != ""
+	targets, err := h.targets.Get(orgID, func() ([]models.StorageTarget, error) {
+		var rows []models.StorageTarget
+		if err := h.db.Where("organization_id = ?", orgID).Find(&rows).Error; err != nil {
+			return nil, err
+		}
+		// Transient UI flag — the encrypted values themselves never leave the
+		// server (json:"-"); claims unwrap them per-job instead.
+		for i := range rows {
+			rows[i].HasCredentials = rows[i].EncryptedAccessKey != "" || rows[i].EncryptedSecretKey != ""
+		}
+		return rows, nil
+	})
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to load storage targets"})
+		return
 	}
 	c.JSON(http.StatusOK, asArray(targets))
 }
@@ -113,6 +133,7 @@ func (h *StorageHandler) Create(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "create failed"})
 		return
 	}
+	h.targets.Invalidate(orgID)
 	c.JSON(http.StatusCreated, target)
 }
 
@@ -123,6 +144,7 @@ func (h *StorageHandler) Delete(c *gin.Context) {
 		return
 	}
 	h.db.Where("id = ? AND organization_id = ?", id, orgID).Delete(&models.StorageTarget{})
+	h.targets.Invalidate(orgID)
 	c.JSON(http.StatusNoContent, nil)
 }
 
@@ -250,8 +272,14 @@ func (h *StorageHandler) TestConnection(c *gin.Context) {
 // ListRegions returns active regions (seeded AWS codes + admin customs) for
 // the storage-target region picker. Reference data is global, not per-org.
 func (h *StorageHandler) ListRegions(c *gin.Context) {
-	var regions []models.S3Region
-	h.db.Where("active = ?", true).Order("provider ASC, name ASC").Find(&regions)
+	regions, err := h.regions.Get(regionsKey, func() (rows []models.S3Region, err error) {
+		err = h.db.Where("active = ?", true).Order("provider ASC, name ASC").Find(&rows).Error
+		return rows, err
+	})
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to load regions"})
+		return
+	}
 	c.JSON(http.StatusOK, asArray(regions))
 }
 
@@ -296,6 +324,7 @@ func (h *StorageHandler) CreateRegion(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "create failed"})
 		return
 	}
+	h.regions.Invalidate(regionsKey)
 	c.JSON(http.StatusCreated, region)
 }
 
@@ -316,6 +345,7 @@ func (h *StorageHandler) DeleteRegion(c *gin.Context) {
 		return
 	}
 	h.db.Delete(&region)
+	h.regions.Invalidate(regionsKey)
 	c.JSON(http.StatusNoContent, nil)
 }
 

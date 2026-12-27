@@ -41,8 +41,12 @@ func defaultSettings(orgID uuid.UUID) models.NotificationSettings {
 // Open to every member (read-only visibility); writes are Owner/Admin only.
 func (h *NotificationSettingsHandler) Get(c *gin.Context) {
 	orgID := c.MustGet("org_id").(uuid.UUID)
-	var s models.NotificationSettings
-	if err := h.db.Where("organization_id = ?", orgID).First(&s).Error; err != nil {
+	s, err := services.CachedNotificationSettings(h.db, orgID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to load notification settings"})
+		return
+	}
+	if s == nil {
 		c.JSON(http.StatusOK, defaultSettings(orgID))
 		return
 	}
@@ -134,6 +138,8 @@ func (h *NotificationSettingsHandler) Update(c *gin.Context) {
 			return
 		}
 	}
+
+	services.InvalidateNotificationSettings(orgID)
 
 	// Re-read to return canonical values (e.g. server-side trimming).
 	var saved models.NotificationSettings

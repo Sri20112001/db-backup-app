@@ -3,7 +3,9 @@ package handlers
 import (
 	"net/http"
 	"strings"
+	"time"
 
+	"github.com/backup-saas/server/internal/cache"
 	"github.com/backup-saas/server/internal/models"
 	"github.com/backup-saas/server/internal/realtime"
 	"github.com/gin-gonic/gin"
@@ -15,11 +17,12 @@ import (
 // Policies never touch secrets: they hold schedule/processing/retention/
 // verification/retry targets only. Jobs attach via policy_id (NULL = inline).
 type BackupPolicyHandler struct {
-	db *gorm.DB
+	db   *gorm.DB
+	list *cache.Cache[uuid.UUID, []models.BackupPolicy] // by organization
 }
 
 func NewBackupPolicyHandler(db *gorm.DB) *BackupPolicyHandler {
-	return &BackupPolicyHandler{db: db}
+	return &BackupPolicyHandler{db: db, list: cache.New[uuid.UUID, []models.BackupPolicy](time.Minute)}
 }
 
 type policyRequest struct {
@@ -126,8 +129,14 @@ func errBadPolicy(msg string) error { return policyError(msg) }
 
 func (h *BackupPolicyHandler) List(c *gin.Context) {
 	orgID := c.MustGet("org_id").(uuid.UUID)
-	var policies []models.BackupPolicy
-	h.db.Where("organization_id = ?", orgID).Order("created_at ASC").Find(&policies)
+	policies, err := h.list.Get(orgID, func() (rows []models.BackupPolicy, err error) {
+		err = h.db.Where("organization_id = ?", orgID).Order("created_at ASC").Find(&rows).Error
+		return rows, err
+	})
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to load policies"})
+		return
+	}
 	c.JSON(http.StatusOK, asArray(policies))
 }
 
@@ -187,9 +196,11 @@ func (h *BackupPolicyHandler) Create(c *gin.Context) {
 		"rpo_target_minutes": want.RPOTargetMinutes,
 		"rto_target_minutes": want.RTOTargetMinutes,
 	}).Error; err != nil {
+		h.list.Invalidate(orgID) // the row exists, only the repair failed
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "create failed"})
 		return
 	}
+	h.list.Invalidate(orgID)
 	if err := h.db.Where("id = ?", p.ID).First(&p).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "create failed"})
 		return
@@ -236,6 +247,7 @@ func (h *BackupPolicyHandler) Update(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "update failed"})
 		return
 	}
+	h.list.Invalidate(orgID)
 	h.db.Where("id = ?", p.ID).First(&p)
 	publishEntity(orgID.String(), realtime.TypePolicies, "updated", p.ID.String())
 	c.JSON(http.StatusOK, p)
@@ -264,6 +276,7 @@ func (h *BackupPolicyHandler) Delete(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
 		return
 	}
+	h.list.Invalidate(orgID)
 	publishEntity(orgID.String(), realtime.TypePolicies, "deleted", id.String())
 	c.JSON(http.StatusNoContent, nil)
 }

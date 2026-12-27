@@ -187,6 +187,7 @@ func NewRouter(db *gorm.DB, cfg *config.Config, grpcSrv *grpcserver.Server, hub 
 	// Alerts
 	org.GET("/alerts", alertH.List)
 	org.PUT("/alerts/read-all", alertH.MarkAllRead)
+	org.POST("/alerts/bulk", alertH.Bulk)
 	org.PUT("/alerts/:id/read", alertH.MarkRead)
 	org.POST("/alerts/:id/ack", alertH.Ack)
 	org.POST("/alerts/:id/resolve", alertH.Resolve)

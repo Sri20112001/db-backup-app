@@ -1,14 +1,12 @@
 package services
 
 import (
-	"errors"
 	"os"
 	"time"
 
 	"github.com/backup-saas/server/internal/models"
 	"github.com/google/uuid"
 	"github.com/rs/zerolog/log"
-	"gorm.io/gorm"
 )
 
 // enforceRetention deletes backup runs (and their artifacts/chunks) older
@@ -29,6 +27,10 @@ func (h *HealthMonitor) enforceRetention() {
 	var jobs []models.BackupJob
 	h.db.Preload("Policy").Find(&jobs)
 
+	// Jobs that share a retention window share a cutoff, so each distinct
+	// window is one lookup instead of one per job.
+	byWindow := map[int][]uuid.UUID{}
+	var jobIDs []uuid.UUID
 	for _, job := range jobs {
 		if job.PolicyID != nil && job.Policy == nil {
 			// Unknown retention window: deleting on a guess is irreversible.
@@ -40,80 +42,116 @@ func (h *HealthMonitor) enforceRetention() {
 		if retentionDays <= 0 {
 			continue // 0 = keep forever
 		}
+		byWindow[retentionDays] = append(byWindow[retentionDays], job.ID)
+		jobIDs = append(jobIDs, job.ID)
+	}
+
+	keep, err := latestRecoveryPoints(h.db, jobIDs)
+	if err != nil {
+		log.Warn().Err(err).Msg("retention: could not determine latest recovery points, skipping this pass")
+		return
+	}
+
+	for retentionDays, ids := range byWindow {
 		cutoff := time.Now().AddDate(0, 0, -retentionDays)
-
-		keepID, err := h.latestRecoveryPoint(job.ID)
-		if err != nil {
-			log.Warn().Err(err).Str("job_id", job.ID.String()).
-				Msg("retention: could not determine latest recovery point, skipping job")
-			continue
-		}
-
-		// Find expired completed runs
-		var expiredRuns []models.BackupRun
-		h.db.Where("backup_job_id = ? AND status = ? AND completed_at < ? AND id <> ?",
-			job.ID, models.RunCompleted, cutoff, keepID).Find(&expiredRuns)
-
-		// Failed/cancelled runs are never recovery points: expire them on the
-		// same schedule so history doesn't accumulate noise forever. (Alerts
-		// and audit logs already recorded the failure separately.)
-		var deadRuns []models.BackupRun
-		h.db.Where("backup_job_id = ? AND status IN ? AND completed_at < ?",
-			job.ID, []models.BackupRunStatus{models.RunFailed, models.RunCancelled},
-			cutoff).Find(&deadRuns)
-		expiredRuns = append(expiredRuns, deadRuns...)
-
-		for _, run := range expiredRuns {
-			h.deleteRunFiles(run)
-			// Delete chunks → artifacts → run in order
-			var artifacts []models.BackupArtifact
-			h.db.Where("backup_run_id = ?", run.ID).Find(&artifacts)
-			for _, a := range artifacts {
-				h.db.Where("artifact_id = ?", a.ID).Delete(&models.BackupChunk{})
+		if err := inChunks(ids, func(part []uuid.UUID) error {
+			// Failed/cancelled runs are never recovery points: expire them on
+			// the same schedule so history doesn't accumulate noise forever.
+			// (Alerts and audit logs already recorded the failure separately.)
+			var expired []models.BackupRun
+			if err := h.db.Where("backup_job_id IN ? AND status IN ? AND completed_at < ?", part,
+				[]models.BackupRunStatus{models.RunCompleted, models.RunFailed, models.RunCancelled},
+				cutoff).Find(&expired).Error; err != nil {
+				return err
 			}
-			h.db.Where("backup_run_id = ?", run.ID).Delete(&models.BackupArtifact{})
-			h.db.Delete(&run)
-			log.Info().Str("run_id", run.ID.String()).
-				Str("job_id", job.ID.String()).
-				Str("status", string(run.Status)).
-				Msg("retention: deleted expired backup run")
+			deletable := expired[:0]
+			for _, run := range expired {
+				if run.Status == models.RunCompleted {
+					// Never delete a recovery point unless a newer one is known to stay.
+					if kept, ok := keep[run.BackupJobID]; !ok || kept.ID == run.ID {
+						continue
+					}
+				}
+				deletable = append(deletable, run)
+			}
+			return h.deleteRuns(deletable)
+		}); err != nil {
+			log.Warn().Err(err).Int("retention_days", retentionDays).Msg("retention: pass incomplete, retrying next time")
 		}
 	}
 }
 
-// latestRecoveryPoint returns the job's newest COMPLETED run, preferring one
-// that has not failed verification so a corrupt backup never displaces the
-// last good one. Returns uuid.Nil when the job has no completed run.
-func (h *HealthMonitor) latestRecoveryPoint(jobID uuid.UUID) (uuid.UUID, error) {
-	completed := func() *gorm.DB {
-		return h.db.Where("backup_job_id = ? AND status = ?", jobID, models.RunCompleted).
-			Order("completed_at DESC")
-	}
-	corrupt := h.db.Model(&models.BackupArtifact{}).Select("backup_run_id").
-		Where("verification_status = ?", models.ArtifactVerifyFail)
+// deleteBatch bounds how many runs lose their files before the matching rows
+// are deleted, so an interruption leaves few rows pointing at missing files.
+const deleteBatch = 100
 
-	var run models.BackupRun
-	err := completed().Where("id NOT IN (?)", corrupt).First(&run).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		err = completed().First(&run).Error
+// deleteRuns removes expired runs with their files, artifacts and chunks. It
+// stops at the first failed query: the rest is picked up on the next pass.
+func (h *HealthMonitor) deleteRuns(runs []models.BackupRun) error {
+	for len(runs) > 0 {
+		n := min(len(runs), deleteBatch)
+		batch := runs[:n]
+		runs = runs[n:]
+
+		runIDs := make([]uuid.UUID, n)
+		targetIDs := make([]uuid.UUID, n)
+		for i, run := range batch {
+			runIDs[i], targetIDs[i] = run.ID, run.StorageTargetID
+		}
+		var targets []models.StorageTarget
+		if err := h.db.Where("id IN ?", targetIDs).Find(&targets).Error; err != nil {
+			return err
+		}
+		targetByID := make(map[uuid.UUID]models.StorageTarget, len(targets))
+		for _, t := range targets {
+			targetByID[t.ID] = t
+		}
+		var artifacts []models.BackupArtifact
+		if err := h.db.Where("backup_run_id IN ?", runIDs).Find(&artifacts).Error; err != nil {
+			return err
+		}
+		artifactsByRun := map[uuid.UUID][]models.BackupArtifact{}
+		for _, a := range artifacts {
+			artifactsByRun[a.BackupRunID] = append(artifactsByRun[a.BackupRunID], a)
+		}
+
+		for _, run := range batch {
+			target, ok := targetByID[run.StorageTargetID]
+			if !ok {
+				log.Warn().Str("run_id", run.ID.String()).
+					Msg("retention: storage target gone, skipping file delete")
+				continue
+			}
+			deleteRunFiles(run, target, artifactsByRun[run.ID])
+		}
+
+		// Delete chunks → artifacts → runs in order
+		if err := h.db.Where("artifact_id IN (?)",
+			h.db.Model(&models.BackupArtifact{}).Select("id").Where("backup_run_id IN ?", runIDs)).
+			Delete(&models.BackupChunk{}).Error; err != nil {
+			return err
+		}
+		if err := h.db.Where("backup_run_id IN ?", runIDs).Delete(&models.BackupArtifact{}).Error; err != nil {
+			return err
+		}
+		if err := h.db.Where("id IN ?", runIDs).Delete(&models.BackupRun{}).Error; err != nil {
+			return err
+		}
+		for _, run := range batch {
+			log.Info().Str("run_id", run.ID.String()).
+				Str("job_id", run.BackupJobID.String()).
+				Str("status", string(run.Status)).
+				Msg("retention: deleted expired backup run")
+		}
 	}
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return uuid.Nil, nil
-	}
-	return run.ID, err
+	return nil
 }
 
 // deleteRunFiles removes the on-disk archives for an expired run when the
 // storage target is LOCAL (the only type the server can reach). Missing
 // files are fine (already cleaned); failures are logged, never fatal — the
 // DB rows still go away so history stays truthful about retention.
-func (h *HealthMonitor) deleteRunFiles(run models.BackupRun) {
-	var target models.StorageTarget
-	if err := h.db.Where("id = ?", run.StorageTargetID).First(&target).Error; err != nil {
-		log.Warn().Err(err).Str("run_id", run.ID.String()).
-			Msg("retention: storage target gone, skipping file delete")
-		return
-	}
+func deleteRunFiles(run models.BackupRun, target models.StorageTarget, artifacts []models.BackupArtifact) {
 	if target.Type != models.StorageLocal {
 		log.Warn().
 			Str("run_id", run.ID.String()).
@@ -124,8 +162,6 @@ func (h *HealthMonitor) deleteRunFiles(run models.BackupRun) {
 	}
 	seen := map[string]bool{}
 	paths := []string{run.StoragePath}
-	var artifacts []models.BackupArtifact
-	h.db.Where("backup_run_id = ?", run.ID).Find(&artifacts)
 	for _, a := range artifacts {
 		paths = append(paths, a.StoragePath)
 	}

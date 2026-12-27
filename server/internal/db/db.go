@@ -63,12 +63,30 @@ func Connect(dsn string) (*gorm.DB, error) {
 	return db, nil
 }
 
-// Migrate runs GORM AutoMigrate. Reserved for tests and throwaway dev
-// databases — production boots through versioned MigrateUp (migrate.go)
-// so schema changes stay reviewable, ordered, and reversible.
+// sqliteIndexes are the indexes PostgreSQL got from earlier SQL migrations and
+// SQLite, whose schema comes from the models, never had. The newer ones are
+// shared: see sharedIndexesFile.
+const sqliteIndexes = `
+CREATE INDEX IF NOT EXISTS idx_runs_job_status_completed ON backup_runs (backup_job_id, status, completed_at);
+CREATE INDEX IF NOT EXISTS idx_runs_agent_status_created ON backup_runs (agent_id, status, created_at);
+CREATE INDEX IF NOT EXISTS idx_runs_status_updated ON backup_runs (status, updated_at);
+CREATE INDEX IF NOT EXISTS idx_restores_agent_status_created ON restore_jobs (agent_id, status, created_at);
+CREATE INDEX IF NOT EXISTS idx_agents_status_last_seen ON agents (status, last_seen_at);
+CREATE INDEX IF NOT EXISTS idx_alerts_type_created ON alerts (type, created_at);
+CREATE INDEX IF NOT EXISTS idx_alerts_status_created ON alerts (status, created_at);
+CREATE INDEX IF NOT EXISTS idx_connections_org_name ON database_connections (organization_id, name) WHERE deleted_at IS NULL;
+`
+
+// sharedIndexesFile is written to run unchanged on both databases.
+const sharedIndexesFile = "migrations/000015_list_indexes.up.sql"
+
+// Migrate builds the schema from the models with GORM AutoMigrate. The desktop
+// app (SQLite) boots through it, as do tests and throwaway dev databases.
+// PostgreSQL in production boots through versioned MigrateUp (migrate.go), so
+// schema changes stay reviewable, ordered, and reversible.
 func Migrate(db *gorm.DB) error {
 	log.Info().Msg("running database migrations")
-	return db.AutoMigrate(
+	if err := db.AutoMigrate(
 		&models.Organization{},
 		&models.User{},
 		&models.OrganizationMember{},
@@ -91,5 +109,21 @@ func Migrate(db *gorm.DB) error {
 		&models.AuditLog{},
 		&models.RefreshToken{},
 		&models.S3Region{},
-	)
+	); err != nil {
+		return err
+	}
+	if db.Dialector.Name() != "sqlite" {
+		return nil
+	}
+	shared, err := migrationFS.ReadFile(sharedIndexesFile)
+	if err != nil {
+		return err
+	}
+	if err := db.Exec(sqliteIndexes + string(shared)).Error; err != nil {
+		return err
+	}
+	// Without statistics SQLite assumes every index is equally selective and
+	// often picks the one on deleted_at, which matches every live row. The
+	// limit keeps this to a few hundred rows per index on a large database.
+	return db.Exec("PRAGMA analysis_limit=400; ANALYZE;").Error
 }
