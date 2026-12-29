@@ -213,6 +213,18 @@ func (h *BackupJobHandler) Create(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid storage_target_id"})
 		return
 	}
+	// Both must belong to this org: the agent's files and the target's
+	// credentials are what a job hands out.
+	var agent models.Agent
+	if err := h.db.Where("id = ? AND organization_id = ? AND revoked_at IS NULL", agentID, orgID).First(&agent).Error; err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "agent not found in this organization"})
+		return
+	}
+	var target models.StorageTarget
+	if err := h.db.Where("id = ? AND organization_id = ?", storageID, orgID).First(&target).Error; err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "storage target not found in this organization"})
+		return
+	}
 
 	mode := req.Mode
 	if mode == "" {

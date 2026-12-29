@@ -42,6 +42,14 @@ type Config struct {
 	// before the health monitor prunes them (firing alerts are never pruned).
 	// 0 disables alert retention entirely.
 	AlertRetentionDays int
+	// HostedMode is for one server shared by customers who don't know each
+	// other. The server then never touches customer files on its own disk or
+	// connects to private addresses on a customer's behalf, and invitation
+	// links only travel by email. Off for self-hosted and desktop installs.
+	HostedMode bool
+	// PublicURL is where the dashboard is reached (no trailing slash), used
+	// for links in emails.
+	PublicURL string
 }
 
 func Load() *Config {
@@ -84,6 +92,12 @@ func Load() *Config {
 		log.Info().Str("sslmode", mode).Msg("database TLS mode overridden by DB_SSLMODE")
 	}
 
+	hosted := getEnvBool("HOSTED_MODE")
+	publicURL := strings.TrimRight(strings.TrimSpace(getEnv("PUBLIC_URL", "")), "/")
+	if hosted && !strings.HasPrefix(publicURL, "https://") {
+		panic("HOSTED_MODE needs PUBLIC_URL, the https:// address of the dashboard")
+	}
+
 	return &Config{
 		DatabaseURL:      databaseURL,
 		JWTSecret:        jwtSecret,
@@ -103,6 +117,8 @@ func Load() *Config {
 		TLSCertFile: getEnv("TLS_CERT_FILE", ""),
 		TLSKeyFile:  getEnv("TLS_KEY_FILE", ""),
 		AlertRetentionDays: getEnvInt("ALERT_RETENTION_DAYS", 90),
+		HostedMode: hosted,
+		PublicURL:  publicURL,
 	}
 }
 
@@ -156,6 +172,20 @@ func getEnv(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+// getEnvBool panics on anything but a recognizable boolean: a typo must not
+// silently leave a protection off.
+func getEnvBool(key string) bool {
+	v := strings.TrimSpace(os.Getenv(key))
+	if v == "" {
+		return false
+	}
+	b, err := strconv.ParseBool(v)
+	if err != nil {
+		panic(key + " must be true or false")
+	}
+	return b
 }
 
 func getEnvInt(key string, fallback int) int {

@@ -1,10 +1,14 @@
-package handlers
+package services
 
 import (
 	"path"
 	"regexp"
 	"runtime"
 	"strings"
+
+	"github.com/backup-saas/server/internal/models"
+	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 // windowsRoot matches drive-letter (D:\, D:/) and UNC (\\server\share) roots.
@@ -26,4 +30,18 @@ func pathWithin(base, p string) bool {
 	}
 	base, p = path.Clean(base), path.Clean(p)
 	return p == base || strings.HasPrefix(p, strings.TrimSuffix(base, "/")+"/")
+}
+
+// StoragePathAllowed reports whether a path reported by an agent may be
+// recorded for a backup on the given target: it must lie inside the target's
+// directory. Targets without a directory (S3 without a prefix) take any key.
+func StoragePathAllowed(db *gorm.DB, targetID uuid.UUID, p string) bool {
+	if p == "" {
+		return true
+	}
+	var target models.StorageTarget
+	if err := db.Select("path").Where("id = ?", targetID).First(&target).Error; err != nil || target.Path == "" {
+		return true
+	}
+	return pathWithin(target.Path, p)
 }

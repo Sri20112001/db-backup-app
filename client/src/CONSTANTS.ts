@@ -28,6 +28,9 @@ export const APP_BASE_PATH: string = (env.BASE_URL ?? '/').replace(/\/$/, '')
 export const LOGIN_URL = `${APP_BASE_PATH}/login`
 export const REGISTER_URL = `${APP_BASE_PATH}/register`
 
+// Page that accepts an invitation, as a link to send to somebody else.
+export const INVITE_URL = `${globalThis.location?.origin ?? ''}${APP_BASE_PATH}/invite`
+
 // Loopback address of the agent folder-browser used by the folder picker and
 // database pickers. Remote browsers can't reach it; type paths manually there.
 export const AGENT_BROWSE_BASE_URL: string =

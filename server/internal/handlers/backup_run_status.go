@@ -81,14 +81,9 @@ func (h *BackupRunHandler) UpdateStatus(c *gin.Context) {
 	}
 
 	// Validate reported storage_path is within the configured storage target directory.
-	if req.StoragePath != "" {
-		var target models.StorageTarget
-		if err := h.db.Where("id = ?", run.StorageTargetID).First(&target).Error; err == nil && target.Path != "" {
-			if !pathWithin(target.Path, req.StoragePath) {
-				c.JSON(http.StatusBadRequest, gin.H{"error": "storage_path is outside the configured storage target directory"})
-				return
-			}
-		}
+	if !services.StoragePathAllowed(h.db, run.StorageTargetID, req.StoragePath) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "storage_path is outside the configured storage target directory"})
+		return
 	}
 
 	updates := map[string]interface{}{

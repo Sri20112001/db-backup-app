@@ -63,6 +63,14 @@ services:
       - JWT_REFRESH_SECRET=${JWT_REFRESH_SECRET:?Set JWT_REFRESH_SECRET in your shell or .env file}
       - ENCRYPTION_KEY=${ENCRYPTION_KEY:?Set ENCRYPTION_KEY in your shell or .env file}
       - CORS_ORIGIN=http://localhost:7540
+      # Hosted mode, for outside customers: see server/.env.example.
+      - HOSTED_MODE=${HOSTED_MODE:-false}
+      - PUBLIC_URL=${PUBLIC_URL:-}
+      - SMTP_HOST=${SMTP_HOST:-}
+      - SMTP_PORT=${SMTP_PORT:-587}
+      - SMTP_USER=${SMTP_USER:-}
+      - SMTP_PASSWORD=${SMTP_PASSWORD:-}
+      - SMTP_FROM=${SMTP_FROM:-}
       # Resolved/acknowledged alert retention in days (0 = keep forever).
       - ALERT_RETENTION_DAYS=${ALERT_RETENTION_DAYS:-90}
     depends_on:

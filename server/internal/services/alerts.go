@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/backup-saas/server/internal/models"
+	"github.com/backup-saas/server/internal/netguard"
 	"github.com/backup-saas/server/internal/realtime"
 	"github.com/google/uuid"
 	"github.com/rs/zerolog/log"
@@ -297,7 +298,7 @@ func dispatchWebhook(db *gorm.DB, orgID uuid.UUID, alert *models.Alert) {
 			mac.Write(payload)
 			req.Header.Set("X-VaultGuard-Signature", "sha256="+hex.EncodeToString(mac.Sum(nil)))
 		}
-		client := &http.Client{Timeout: 10 * time.Second}
+		client := netguard.HTTPClient(10 * time.Second)
 		resp, err := client.Do(req)
 		if err != nil {
 			log.Warn().Err(err).Str("org_id", orgID.String()).Msg("webhook: delivery failed")

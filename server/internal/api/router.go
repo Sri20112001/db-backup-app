@@ -16,6 +16,12 @@ import (
 
 func NewRouter(db *gorm.DB, cfg *config.Config, grpcSrv *grpcserver.Server, hub *realtime.Hub) *gin.Engine {
 	r := gin.New()
+	// Trust X-Forwarded-For only from a proxy on this host or its private
+	// network. gin trusts everyone by default, which lets a client pick a new
+	// address per request and walk past the login rate limit.
+	if err := r.SetTrustedProxies([]string{"127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"}); err != nil {
+		panic(err)
+	}
 	r.Use(gin.Recovery())
 	r.Use(gin.LoggerWithConfig(gin.LoggerConfig{SkipPaths: []string{"/api/health"}}))
 	r.Use(middleware.CORS(cfg.CORSOrigin))
@@ -29,18 +35,19 @@ func NewRouter(db *gorm.DB, cfg *config.Config, grpcSrv *grpcserver.Server, hub 
 	orgH     := handlers.NewOrgHandler(db)
 	agentH   := handlers.NewAgentHandler(db, grpcSrv)
 	machineH := handlers.NewMachineHandler(db)
-	storageH := handlers.NewStorageHandler(db, encKey)
+	storageH := handlers.NewStorageHandler(db, encKey, cfg.HostedMode)
 	connH    := handlers.NewConnectionHandler(db, encKey)
 	enrollH  := handlers.NewEnrollmentHandler(db, grpcSrv)
 	jobH     := handlers.NewBackupJobHandler(db, grpcSrv)
-	runH     := handlers.NewBackupRunHandler(db, grpcSrv, encKey, mailer)
+	runH     := handlers.NewBackupRunHandler(db, grpcSrv, encKey, mailer, cfg.HostedMode)
 	restoreH := handlers.NewRestoreHandler(db, grpcSrv, encKey)
 	alertH   := handlers.NewAlertHandler(db)
 	notifH   := handlers.NewNotificationSettingsHandler(db, mailer)
 	dashH    := handlers.NewDashboardHandler(db)
 	userH    := handlers.NewUserHandler(db)
+	inviteH  := handlers.NewInvitationHandler(db, mailer, cfg.PublicURL, cfg.HostedMode)
 
-	preflightH := handlers.NewPreflightHandler(db)
+	preflightH := handlers.NewPreflightHandler(db, cfg.HostedMode)
 
 	api := r.Group("/vaultguard/api")
 	api.GET("/health", func(c *gin.Context) {
@@ -64,6 +71,9 @@ func NewRouter(db *gorm.DB, cfg *config.Config, grpcSrv *grpcserver.Server, hub 
 	auth.POST("/login", authLoginLimit.LimitAuth(), authH.Login)
 	auth.POST("/refresh", authH.Refresh)
 	auth.POST("/logout", authH.Logout)
+	// Share the login budget: accepting checks an existing account's password.
+	auth.POST("/invitations/lookup", authLoginLimit.LimitAuth(), inviteH.Lookup)
+	auth.POST("/invitations/accept", authLoginLimit.LimitAuth(), inviteH.Accept)
 
 	// Agent self-registration (one-time key, no agent token yet)
 	api.POST("/agents/register", agentH.Register)
@@ -119,9 +129,11 @@ func NewRouter(db *gorm.DB, cfg *config.Config, grpcSrv *grpcserver.Server, hub 
 
 	// Members
 	org.GET("/members", userH.ListMembers)
-	org.POST("/members", middleware.RequireRole(models.RoleOwner, models.RoleAdmin), userH.InviteMember)
 	org.PUT("/members/:user_id/role", middleware.RequireRole(models.RoleOwner, models.RoleAdmin), userH.UpdateRole)
 	org.DELETE("/members/:user_id", middleware.RequireRole(models.RoleOwner, models.RoleAdmin), userH.RemoveMember)
+	org.GET("/invitations", middleware.RequireRole(models.RoleOwner, models.RoleAdmin), inviteH.List)
+	org.POST("/invitations", middleware.RequireRole(models.RoleOwner, models.RoleAdmin), inviteH.Create)
+	org.DELETE("/invitations/:id", middleware.RequireRole(models.RoleOwner, models.RoleAdmin), inviteH.Revoke)
 
 	// Agents
 	org.GET("/agents", agentH.List)

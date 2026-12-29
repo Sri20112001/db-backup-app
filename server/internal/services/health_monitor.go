@@ -14,15 +14,17 @@ type HealthMonitor struct {
 	mailer             *Mailer
 	interval           time.Duration
 	alertRetentionDays int
+	hosted             bool // see config.HostedMode
 	stop               chan struct{}
 }
 
-func NewHealthMonitor(db *gorm.DB, mailer *Mailer, alertRetentionDays int) *HealthMonitor {
+func NewHealthMonitor(db *gorm.DB, mailer *Mailer, alertRetentionDays int, hosted bool) *HealthMonitor {
 	return &HealthMonitor{
 		db:                 db,
 		mailer:             mailer,
 		interval:           5 * time.Minute,
 		alertRetentionDays: alertRetentionDays,
+		hosted:             hosted,
 		stop:               make(chan struct{}),
 	}
 }

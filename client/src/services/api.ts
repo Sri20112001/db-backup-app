@@ -2,6 +2,7 @@ import type {
   AuthTokens, BackupJob, BackupRun, BackupArtifact, BackupPolicy,
   Agent, Machine, StorageTarget, RestoreJob, Alert, AlertSeverity,
   DashboardOverview, JobHealth, OrganizationMember,
+  Invitation, CreatedInvitation, InvitationDetails,
   Organization, PaginatedResponse, PreflightResult, S3Region, User,
   DatabaseConnection, CreateConnectionRequest, TestConnectionResult,
   DatabaseListResult, TableListResult, EnrollmentTokenResult,
@@ -163,16 +164,29 @@ export const orgApi = {
 // Members
 export const memberApi = {
   list: (orgId: string) => request<OrganizationMember[]>(`/organizations/${orgId}/members`),
-  invite: (orgId: string, email: string, name: string, role: string, password?: string) =>
-    request(`/organizations/${orgId}/members`, {
-      method: 'POST', body: JSON.stringify({ email, name, role, password }),
+  invitations: (orgId: string) => request<Invitation[]>(`/organizations/${orgId}/invitations`),
+  invite: (orgId: string, email: string, role: string) =>
+    request<CreatedInvitation>(`/organizations/${orgId}/invitations`, {
+      method: 'POST', body: JSON.stringify({ email, role }),
     }),
+  revokeInvitation: (orgId: string, id: string) =>
+    request(`/organizations/${orgId}/invitations/${id}`, { method: 'DELETE' }),
   updateRole: (orgId: string, userId: string, role: string) =>
     request(`/organizations/${orgId}/members/${userId}/role`, {
       method: 'PUT', body: JSON.stringify({ role }),
     }),
   remove: (orgId: string, userId: string) =>
     request(`/organizations/${orgId}/members/${userId}`, { method: 'DELETE' }),
+}
+
+// Invitation links, used by people who may not have an account yet
+export const invitationApi = {
+  lookup: (token: string) =>
+    request<InvitationDetails>('/auth/invitations/lookup', { method: 'POST', body: JSON.stringify({ token }) }),
+  accept: (token: string, name: string, password: string) =>
+    request<{ email: string; organization_id: string }>('/auth/invitations/accept', {
+      method: 'POST', body: JSON.stringify({ token, name, password }),
+    }),
 }
 
 // Dashboard

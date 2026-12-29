@@ -183,7 +183,7 @@ func TestAudit_ArtifactDuplicate(t *testing.T) {
 	jobID := f.createJob(t, nil)
 	run := f.seedRun(t, jobID, models.RunRunning)
 	body := map[string]interface{}{
-		"name": "a.tar", "size": 10, "checksum": "abc", "storage_path": "/tmp/a.tar",
+		"name": "a.tar", "size": 10, "checksum": "abc", "storage_path": f.storage.Path + "/a.tar",
 	}
 	path := "/vaultguard/api/backup-runs/" + run.ID.String() + "/artifacts"
 	first := doReq(t, f.router, "POST", path, body, f.agentHeaders())

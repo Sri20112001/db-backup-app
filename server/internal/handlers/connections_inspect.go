@@ -2,14 +2,16 @@ package handlers
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/backup-saas/server/internal/dbinspect"
 	"github.com/backup-saas/server/internal/models"
+	"github.com/backup-saas/server/internal/netguard"
 	"github.com/gin-gonic/gin"
 )
 
@@ -32,6 +34,13 @@ func (h *ConnectionHandler) Test(c *gin.Context) {
 	start := time.Now()
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 45*time.Second)
 	defer cancel()
+
+	if netguard.PublicOnly() && errors.Is(testTCP(ctx, conn.Host, conn.Port), netguard.ErrBlocked) {
+		// Says nothing about the database: the agent reaches it, not us. Asked
+		// first because some drivers keep retrying a refused address.
+		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "error": "this database is on a private network, so it can't be tested from here; the agent connects to it when a backup runs"})
+		return
+	}
 
 	meta, testErr := dbinspect.CollectDatabases(ctx, conn.Type, conn.Host, conn.Port, conn.Username, password)
 	if testErr != nil && conn.Type != models.ConnectionPostgres {
@@ -152,8 +161,7 @@ func (h *ConnectionHandler) markStatus(conn *models.DatabaseConnection, st model
 }
 
 func testTCP(ctx context.Context, host string, port int) error {
-	d := net.Dialer{Timeout: 10 * time.Second}
-	nc, err := d.DialContext(ctx, "tcp", fmt.Sprintf("%s:%d", host, port))
+	nc, err := netguard.Dialer{}.DialContext(ctx, "tcp", net.JoinHostPort(strings.Trim(host, "[]"), strconv.Itoa(port)))
 	if err != nil {
 		return err
 	}

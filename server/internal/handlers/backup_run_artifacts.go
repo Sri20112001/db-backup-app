@@ -47,6 +47,15 @@ func (h *BackupRunHandler) Verify(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "verification is only supported for LOCAL storage targets"})
 		return
 	}
+	if h.hosted {
+		// The path names a file on the customer's machine, not on this server.
+		c.JSON(http.StatusBadRequest, gin.H{"error": "local backups are verified by the agent when they are written; they can't be verified again from here"})
+		return
+	}
+	if !services.StoragePathAllowed(h.db, run.StorageTargetID, run.StoragePath) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "stored file is outside the storage target directory"})
+		return
+	}
 	sum, err := sha256File(run.StoragePath)
 	if err != nil {
 		c.JSON(http.StatusBadGateway, gin.H{"error": "could not read stored file: " + err.Error()})
@@ -125,6 +134,11 @@ func (h *BackupRunHandler) RegisterArtifact(c *gin.Context) {
 	}
 	if req.Size < 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "size must be >= 0"})
+		return
+	}
+
+	if !services.StoragePathAllowed(h.db, run.StorageTargetID, req.StoragePath) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "storage_path is outside the configured storage target directory"})
 		return
 	}
 

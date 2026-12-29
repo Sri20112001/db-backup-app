@@ -17,10 +17,11 @@ type BackupRunHandler struct {
 	grpc   CommandDispatcher
 	encKey []byte
 	mailer *services.Mailer
+	hosted bool // see config.HostedMode
 }
 
-func NewBackupRunHandler(db *gorm.DB, grpc CommandDispatcher, encKey []byte, mailer *services.Mailer) *BackupRunHandler {
-	return &BackupRunHandler{db: db, grpc: grpc, encKey: encKey, mailer: mailer}
+func NewBackupRunHandler(db *gorm.DB, grpc CommandDispatcher, encKey []byte, mailer *services.Mailer, hosted bool) *BackupRunHandler {
+	return &BackupRunHandler{db: db, grpc: grpc, encKey: encKey, mailer: mailer, hosted: hosted}
 }
 
 func (h *BackupRunHandler) List(c *gin.Context) {

@@ -9,6 +9,7 @@ import (
 	"github.com/backup-saas/server/internal/config"
 	"github.com/backup-saas/server/internal/db"
 	"github.com/backup-saas/server/internal/grpcserver"
+	"github.com/backup-saas/server/internal/netguard"
 	"github.com/backup-saas/server/internal/realtime"
 	"github.com/backup-saas/server/internal/services"
 	"github.com/rs/zerolog"
@@ -46,12 +47,19 @@ func main() {
 		log.Fatal().Msg("refusing to start: credential encryption key did not resolve to 32 bytes")
 	}
 
+	netguard.SetPublicOnly(cfg.HostedMode)
+	if cfg.HostedMode {
+		log.Info().Msg("hosted mode: private addresses and server-side customer files are off limits")
+	} else {
+		log.Info().Msg("self-hosted mode: set HOSTED_MODE=true before letting outside customers sign up")
+	}
+
 	mailer := services.NewMailer(cfg.SMTPHost, cfg.SMTPPort, cfg.SMTPUser, cfg.SMTPPassword, cfg.SMTPFrom)
 	if !mailer.Enabled() {
 		log.Warn().Msg("SMTP_HOST is not set — alert emails are disabled (alerts still recorded)")
 	}
 
-	monitor := services.NewHealthMonitor(database, mailer, cfg.AlertRetentionDays)
+	monitor := services.NewHealthMonitor(database, mailer, cfg.AlertRetentionDays, cfg.HostedMode)
 	monitor.Start()
 	defer monitor.Stop()
 

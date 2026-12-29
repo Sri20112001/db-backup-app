@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/backup-saas/server/internal/models"
+	"github.com/backup-saas/server/internal/netguard"
 	"github.com/jackc/pgx/v5"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
@@ -57,10 +58,22 @@ func userinfo(user, password string) string {
 	return url.QueryEscape(user) + ":" + url.QueryEscape(password) + "@"
 }
 
+// checkHost rejects characters that end the host part of a connection URL and
+// would let a host name smuggle in driver options.
+func checkHost(host string) error {
+	if strings.ContainsAny(host, "/?#@") {
+		return fmt.Errorf("invalid host name")
+	}
+	return nil
+}
+
 // CollectDatabases returns sizes + table/collection counts per database.
 // connType is one of POSTGRES/MONGODB/MSSQL. Unknown engines yield an error
 // (callers fall back to names-only + TCP reachability).
 func CollectDatabases(ctx context.Context, connType models.ConnectionType, host string, port int, user, password string) ([]models.DatabaseInfo, error) {
+	if err := checkHost(host); err != nil {
+		return nil, err
+	}
 	ctx, cancel := context.WithTimeout(ctx, 3*OpTimeout)
 	defer cancel()
 	switch connType {
@@ -78,6 +91,9 @@ func CollectDatabases(ctx context.Context, connType models.ConnectionType, host 
 func ListTables(ctx context.Context, connType models.ConnectionType, host string, port int, user, password, database string) ([]models.TableInfo, error) {
 	if strings.TrimSpace(database) == "" {
 		return nil, fmt.Errorf("database is required")
+	}
+	if err := checkHost(host); err != nil {
+		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*OpTimeout)
 	defer cancel()
@@ -102,8 +118,17 @@ func pgDSN(host string, port int, user, password, db string) string {
 	return fmt.Sprintf("postgres://%s%s:%d/%s?sslmode=prefer&connect_timeout=10", ui, host, port, db)
 }
 
+func pgConnect(ctx context.Context, dsn string) (*pgx.Conn, error) {
+	cfg, err := pgx.ParseConfig(dsn)
+	if err != nil {
+		return nil, err
+	}
+	cfg.DialFunc = netguard.Dialer{}.DialContext
+	return pgx.ConnectConfig(ctx, cfg)
+}
+
 func collectPostgres(ctx context.Context, host string, port int, user, password string) ([]models.DatabaseInfo, error) {
-	conn, err := pgx.Connect(ctx, pgDSN(host, port, user, password, "postgres"))
+	conn, err := pgConnect(ctx, pgDSN(host, port, user, password, "postgres"))
 	if err != nil {
 		return nil, err
 	}
@@ -135,7 +160,7 @@ func collectPostgres(ctx context.Context, host string, port int, user, password 
 		if i < MaxDatabasesForCounts {
 			var n int
 			cctx, cancel := context.WithTimeout(ctx, OpTimeout)
-			dbConn, derr := pgx.Connect(cctx, pgDSN(host, port, user, password, e.name))
+			dbConn, derr := pgConnect(cctx, pgDSN(host, port, user, password, e.name))
 			if derr == nil {
 				derr = dbConn.QueryRow(cctx, `SELECT COUNT(*) FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog','information_schema')`).Scan(&n)
 				dbConn.Close(cctx)
@@ -151,7 +176,7 @@ func collectPostgres(ctx context.Context, host string, port int, user, password 
 }
 
 func listPostgresTables(ctx context.Context, host string, port int, user, password, database string) ([]models.TableInfo, error) {
-	conn, err := pgx.Connect(ctx, pgDSN(host, port, user, password, database))
+	conn, err := pgConnect(ctx, pgDSN(host, port, user, password, database))
 	if err != nil {
 		return nil, err
 	}
@@ -192,7 +217,7 @@ func mongoURI(host string, port int, user, password string) string {
 }
 
 func mongoClient(ctx context.Context, host string, port int, user, password string) (*mongo.Client, error) {
-	return mongo.Connect(ctx, options.Client().ApplyURI(mongoURI(host, port, user, password)))
+	return mongo.Connect(ctx, options.Client().ApplyURI(mongoURI(host, port, user, password)).SetDialer(netguard.Dialer{}))
 }
 
 func collectMongo(ctx context.Context, host string, port int, user, password string) ([]models.DatabaseInfo, error) {

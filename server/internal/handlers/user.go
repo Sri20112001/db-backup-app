@@ -1,13 +1,14 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/backup-saas/server/internal/models"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
-	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type UserHandler struct {
@@ -26,78 +27,68 @@ func (h *UserHandler) ListMembers(c *gin.Context) {
 	c.JSON(http.StatusOK, asArray(members))
 }
 
-type createMemberRequest struct {
-	Email    string             `json:"email" binding:"required"`
-	Name     string             `json:"name"`
-	Password string             `json:"password" binding:"required,min=8"`
-	Role     models.MemberRole  `json:"role" binding:"required"`
+// callerIsOwner reports whether the signed-in member owns the organization.
+func callerIsOwner(c *gin.Context) bool {
+	return models.MemberRole(c.GetString("member_role")) == models.RoleOwner
 }
 
-func (h *UserHandler) InviteMember(c *gin.Context) {
-	orgID := c.MustGet("org_id").(uuid.UUID)
-	var req createMemberRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
+var (
+	errOwnerOnly = errors.New("only an owner can change or remove an owner")
+	errLastOwner = errors.New("the organization needs at least one owner; make someone else an owner first")
+)
 
-	// Enforce user limit
-	var org models.Organization
-	if err := h.db.First(&org, orgID).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "org not found"})
-		return
+// changeMember loads a member and runs change on it, unless that would let a
+// non-owner touch an owner or leave the organization without one. newRole is
+// empty for a removal.
+func (h *UserHandler) changeMember(c *gin.Context, newRole models.MemberRole, change func(tx *gorm.DB, m *models.OrganizationMember) error) bool {
+	orgID := mustOrgID(c)
+	memberID, ok := parseUUIDParam(c, "user_id")
+	if !ok {
+		return false
 	}
-	var currentCount int64
-	h.db.Model(&models.OrganizationMember{}).Where("organization_id = ?", orgID).Count(&currentCount)
-	if int(currentCount) >= org.UserLimit {
-		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": "organization user limit reached"})
-		return
-	}
-
-	var user models.User
-	if err := h.db.Where("email = ?", req.Email).First(&user).Error; err != nil {
-		// Create user with provided password
-		hash, _ := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
-		user = models.User{
-			Base:         models.Base{ID: uuid.New()},
-			Email:        req.Email,
-			Name:         req.Name,
-			PasswordHash: string(hash),
+	err := h.db.Transaction(func(tx *gorm.DB) error {
+		// Locking the organization keeps two owners from demoting each other
+		// at the same moment.
+		var org models.Organization
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&org, orgID).Error; err != nil {
+			return err
 		}
-		h.db.Create(&user)
-	}
-
-	// Check not already a member
-	var existing int64
-	h.db.Model(&models.OrganizationMember{}).
-		Where("organization_id = ? AND user_id = ?", orgID, user.ID).Count(&existing)
-	if existing > 0 {
-		c.JSON(http.StatusConflict, gin.H{"error": "user already a member"})
-		return
-	}
-
-	member := models.OrganizationMember{
-		OrganizationID: orgID,
-		UserID:         user.ID,
-		Role:           req.Role,
-	}
-	h.db.Create(&member)
-	c.JSON(http.StatusCreated, gin.H{
-		"user_id": user.ID,
-		"email":   user.Email,
-		"role":    member.Role,
+		var m models.OrganizationMember
+		if err := tx.Where("organization_id = ? AND user_id = ?", orgID, memberID).First(&m).Error; err != nil {
+			return err
+		}
+		if (m.Role == models.RoleOwner || newRole == models.RoleOwner) && !callerIsOwner(c) {
+			return errOwnerOnly
+		}
+		if m.Role == models.RoleOwner && newRole != models.RoleOwner {
+			var owners int64
+			if err := tx.Model(&models.OrganizationMember{}).
+				Where("organization_id = ? AND role = ?", orgID, models.RoleOwner).Count(&owners).Error; err != nil {
+				return err
+			}
+			if owners <= 1 {
+				return errLastOwner
+			}
+		}
+		return change(tx, &m)
 	})
+	switch {
+	case err == nil:
+		return true
+	case errors.Is(err, errOwnerOnly):
+		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
+	case errors.Is(err, errLastOwner):
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"error": "member not found"})
+	default:
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to update member"})
+	}
+	return false
 }
 
 // UpdateRole changes a member's role.
 func (h *UserHandler) UpdateRole(c *gin.Context) {
-	orgID := c.MustGet("org_id").(uuid.UUID)
-	memberID, err := uuid.Parse(c.Param("user_id"))
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid user_id"})
-		return
-	}
-
 	var req struct {
 		Role models.MemberRole `json:"role" binding:"required"`
 	}
@@ -105,28 +96,24 @@ func (h *UserHandler) UpdateRole(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-
-	result := h.db.Model(&models.OrganizationMember{}).
-		Where("organization_id = ? AND user_id = ?", orgID, memberID).
-		Update("role", req.Role)
-	if result.RowsAffected == 0 {
-		c.JSON(http.StatusNotFound, gin.H{"error": "member not found"})
+	if !req.Role.Valid() {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "role must be OWNER, ADMIN, OPERATOR or VIEWER"})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"role": req.Role})
+	if h.changeMember(c, req.Role, func(tx *gorm.DB, m *models.OrganizationMember) error {
+		return tx.Model(m).Update("role", req.Role).Error
+	}) {
+		c.JSON(http.StatusOK, gin.H{"role": req.Role})
+	}
 }
 
 // RemoveMember removes a user from the org.
 func (h *UserHandler) RemoveMember(c *gin.Context) {
-	orgID := c.MustGet("org_id").(uuid.UUID)
-	memberID, err := uuid.Parse(c.Param("user_id"))
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid user_id"})
-		return
+	if h.changeMember(c, "", func(tx *gorm.DB, m *models.OrganizationMember) error {
+		return tx.Delete(m).Error
+	}) {
+		c.JSON(http.StatusNoContent, nil)
 	}
-	h.db.Where("organization_id = ? AND user_id = ?", orgID, memberID).
-		Delete(&models.OrganizationMember{})
-	c.JSON(http.StatusNoContent, nil)
 }
 
 // Me returns the current authenticated user's profile.
