@@ -42,9 +42,17 @@ func (m *Mailer) Send(to []string, subject, body string) error {
 	if m.user != "" {
 		auth = smtp.PlainAuth("", m.user, m.pass, m.host)
 	}
+	// Names chosen by customers end up in subjects and addresses: a line break
+	// there would let them add headers of their own.
+	clean := strings.NewReplacer("\r", " ", "\n", " ")
+	for _, addr := range to {
+		if strings.ContainsAny(addr, "\r\n") {
+			return fmt.Errorf("invalid recipient address")
+		}
+	}
 	msg := "From: " + m.from + "\r\n" +
 		"To: " + strings.Join(to, ", ") + "\r\n" +
-		"Subject: " + subject + "\r\n" +
+		"Subject: " + clean.Replace(subject) + "\r\n" +
 		"Content-Type: text/plain; charset=UTF-8\r\n\r\n" + body
 	addr := fmt.Sprintf("%s:%d", m.host, m.port)
 	return smtp.SendMail(addr, auth, m.from, to, []byte(msg))

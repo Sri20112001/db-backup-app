@@ -21,6 +21,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/backup-saas/server/internal/cache"
 	"github.com/backup-saas/server/internal/models"
+	"github.com/backup-saas/server/internal/netguard"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -29,6 +30,7 @@ import (
 type StorageHandler struct {
 	db            *gorm.DB
 	encryptionKey []byte
+	hosted        bool // see config.HostedMode
 	targets       *cache.Cache[uuid.UUID, []models.StorageTarget] // by organization
 	regions       *cache.Cache[string, []models.S3Region]         // one global list
 }
@@ -36,10 +38,11 @@ type StorageHandler struct {
 // regionsKey is the only key in the regions cache: the list is not per-org.
 const regionsKey = "active"
 
-func NewStorageHandler(db *gorm.DB, encryptionKey []byte) *StorageHandler {
+func NewStorageHandler(db *gorm.DB, encryptionKey []byte, hosted bool) *StorageHandler {
 	return &StorageHandler{
 		db:            db,
 		encryptionKey: encryptionKey,
+		hosted:        hosted,
 		targets:       cache.New[uuid.UUID, []models.StorageTarget](time.Minute),
 		regions:       cache.New[string, []models.S3Region](10 * time.Minute),
 	}
@@ -189,6 +192,7 @@ func (h *StorageHandler) TestConnection(c *gin.Context) {
 		Region:      region,
 		Credentials: credentials.NewStaticCredentialsProvider(access, secret, ""),
 	}
+	awsCfg.HTTPClient = netguard.HTTPClient(0)
 	var optFns []func(*s3.Options)
 	if endpoint := strings.TrimSpace(target.Endpoint); endpoint != "" {
 		optFns = append(optFns, func(o *s3.Options) {
@@ -293,6 +297,11 @@ type createRegionRequest struct {
 // CreateRegion adds a custom region (e.g. a private S3 clone). Seeded
 // system rows are identified by code uniqueness, not by caller.
 func (h *StorageHandler) CreateRegion(c *gin.Context) {
+	if h.hosted {
+		// The list is shared by every organization on the server.
+		c.JSON(http.StatusForbidden, gin.H{"error": "the region list can't be changed on this server; set the endpoint on the storage target instead"})
+		return
+	}
 	var req createRegionRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -330,6 +339,11 @@ func (h *StorageHandler) CreateRegion(c *gin.Context) {
 
 // DeleteRegion removes a custom region. System (seeded) rows are protected.
 func (h *StorageHandler) DeleteRegion(c *gin.Context) {
+	if h.hosted {
+		// The list is shared by every organization on the server.
+		c.JSON(http.StatusForbidden, gin.H{"error": "the region list can't be changed on this server; set the endpoint on the storage target instead"})
+		return
+	}
 	code := strings.ToLower(strings.TrimSpace(c.Param("code")))
 	if code == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "code is required"})

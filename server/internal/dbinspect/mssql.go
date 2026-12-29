@@ -7,7 +7,8 @@ import (
 	"strings"
 
 	"github.com/backup-saas/server/internal/models"
-	_ "github.com/microsoft/go-mssqldb"
+	"github.com/backup-saas/server/internal/netguard"
+	mssql "github.com/microsoft/go-mssqldb"
 )
 
 // --- Microsoft SQL Server (go-mssqldb, database/sql) ---
@@ -29,10 +30,12 @@ func quoteIdent(s string) string {
 }
 
 func mssqlOpen(ctx context.Context, host string, port int, user, password string) (*sql.DB, error) {
-	db, err := sql.Open("sqlserver", mssqlDSN(host, port, user, password))
+	connector, err := mssql.NewConnector(mssqlDSN(host, port, user, password))
 	if err != nil {
 		return nil, err
 	}
+	connector.Dialer = netguard.Dialer{}
+	db := sql.OpenDB(connector)
 	pctx, cancel := context.WithTimeout(ctx, OpTimeout)
 	defer cancel()
 	if err := db.PingContext(pctx); err != nil {

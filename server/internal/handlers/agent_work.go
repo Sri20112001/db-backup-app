@@ -156,11 +156,19 @@ func (h *AgentWorkHandler) storageTargets(runs ...models.BackupRun) map[uuid.UUI
 // storageForRun returns the target a run was created for. A job can be moved
 // to another target afterwards; its existing backups stay where they were
 // written. Falls back to the job's target when the original was deleted.
+//
+// A target of another organization yields an empty one, which the agent
+// rejects: its credentials must never leave that organization, even if a job
+// referring to it was saved by an older release.
 func storageForRun(run models.BackupRun, targets map[uuid.UUID]models.StorageTarget) models.StorageTarget {
-	if target, ok := targets[run.StorageTargetID]; ok {
-		return target
+	target, ok := targets[run.StorageTargetID]
+	if !ok {
+		target = run.BackupJob.StorageTarget
 	}
-	return run.BackupJob.StorageTarget
+	if target.OrganizationID != run.OrganizationID {
+		return models.StorageTarget{}
+	}
+	return target
 }
 
 // storageConfigFor resolves a target into a claim-ready config, unwrapping
@@ -191,7 +199,7 @@ func (h *AgentWorkHandler) PendingRuns(c *gin.Context) {
 	h.touch(agent)
 
 	var runs []models.BackupRun
-	h.db.Where("agent_id = ? AND status = ?", agent.ID, models.RunPending).
+	h.db.Where("agent_id = ? AND organization_id = ? AND status = ?", agent.ID, agent.OrganizationID, models.RunPending).
 		Order("created_at ASC").Find(&runs)
 
 	out := make([]agentRunDTO, 0, len(runs))
@@ -220,7 +228,7 @@ func (h *AgentWorkHandler) ClaimRun(c *gin.Context) {
 
 	now := time.Now()
 	res := h.db.Model(&models.BackupRun{}).
-		Where("id = ? AND agent_id = ? AND status = ?", runID, agent.ID, models.RunPending).
+		Where("id = ? AND agent_id = ? AND organization_id = ? AND status = ?", runID, agent.ID, agent.OrganizationID, models.RunPending).
 		Updates(map[string]interface{}{"status": models.RunRunning, "started_at": &now})
 	if res.Error != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "claim failed"})
@@ -228,7 +236,7 @@ func (h *AgentWorkHandler) ClaimRun(c *gin.Context) {
 	}
 	if res.RowsAffected == 0 {
 		var run models.BackupRun
-		if err := h.db.Where("id = ? AND agent_id = ?", runID, agent.ID).First(&run).Error; err != nil {
+		if err := h.db.Where("id = ? AND agent_id = ? AND organization_id = ?", runID, agent.ID, agent.OrganizationID).First(&run).Error; err != nil {
 			c.JSON(http.StatusNotFound, gin.H{"error": "run not found"})
 			return
 		}

@@ -11,7 +11,6 @@ import (
 	"github.com/backup-saas/server/internal/models"
 	"github.com/backup-saas/server/internal/services"
 	pb "github.com/backup-saas/server/proto/agentpb"
-	"github.com/google/uuid"
 	"github.com/rs/zerolog/log"
 	"golang.org/x/crypto/bcrypt"
 	"google.golang.org/grpc"
@@ -142,6 +141,27 @@ func (s *Server) Connect(stream pb.AgentService_ConnectServer) error {
 	}
 }
 
+// agentRuns and agentRestores scope a query to the agent's own work: run and
+// restore IDs in agent messages are claims, not proof.
+func (s *Server) agentRuns(agent *models.Agent, runID string) *gorm.DB {
+	return s.db.Model(&models.BackupRun{}).
+		Where("id = ? AND agent_id = ? AND organization_id = ?", runID, agent.ID, agent.OrganizationID)
+}
+
+func (s *Server) agentRestores(agent *models.Agent, restoreID string) *gorm.DB {
+	return s.db.Model(&models.RestoreJob{}).
+		Where("id = ? AND agent_id = ? AND organization_id = ?", restoreID, agent.ID, agent.OrganizationID)
+}
+
+// pathAllowed reports whether the agent may record p for one of its runs.
+func (s *Server) pathAllowed(agent *models.Agent, runID, p string) bool {
+	var run models.BackupRun
+	if err := s.agentRuns(agent, runID).First(&run).Error; err != nil {
+		return false
+	}
+	return services.StoragePathAllowed(s.db, run.StorageTargetID, p)
+}
+
 func (s *Server) handleEvent(agent *models.Agent, evt *pb.AgentEvent) {
 	now := time.Now()
 	s.db.Model(agent).Update("last_seen_at", &now)
@@ -156,11 +176,11 @@ func (s *Server) handleEvent(agent *models.Agent, evt *pb.AgentEvent) {
 		log.Debug().Str("agent_id", agent.ID.String()).Bool("healthy", p.Health.Healthy).Msg("agent health")
 
 	case *pb.AgentEvent_BackupStarted:
-		s.db.Model(&models.BackupRun{}).Where("id = ?", p.BackupStarted.RunId).
+		s.agentRuns(agent, p.BackupStarted.RunId).
 			Updates(map[string]interface{}{"status": models.RunRunning, "started_at": &now})
 
 	case *pb.AgentEvent_BackupProgress:
-		s.db.Model(&models.BackupRun{}).Where("id = ?", p.BackupProgress.RunId).
+		s.agentRuns(agent, p.BackupProgress.RunId).
 			Updates(map[string]interface{}{
 				"status":           models.RunUploading,
 				"bytes_read":       p.BackupProgress.BytesRead,
@@ -169,7 +189,12 @@ func (s *Server) handleEvent(agent *models.Agent, evt *pb.AgentEvent) {
 			})
 
 	case *pb.AgentEvent_BackupCompleted:
-		s.db.Model(&models.BackupRun{}).Where("id = ?", p.BackupCompleted.RunId).
+		if !s.pathAllowed(agent, p.BackupCompleted.RunId, p.BackupCompleted.StoragePath) {
+			log.Warn().Str("agent_id", agent.ID.String()).Str("run_id", p.BackupCompleted.RunId).
+				Msg("agent reported a file outside the storage target, ignoring")
+			return
+		}
+		s.agentRuns(agent, p.BackupCompleted.RunId).
 			Updates(map[string]interface{}{
 				"status":           models.RunCompleted,
 				"completed_at":     &now,
@@ -182,18 +207,17 @@ func (s *Server) handleEvent(agent *models.Agent, evt *pb.AgentEvent) {
 
 	case *pb.AgentEvent_BackupFailed:
 		var run models.BackupRun
-		s.db.Where("id = ?", p.BackupFailed.RunId).First(&run)
-		s.db.Model(&models.BackupRun{}).Where("id = ?", p.BackupFailed.RunId).
+		if err := s.agentRuns(agent, p.BackupFailed.RunId).First(&run).Error; err != nil {
+			return
+		}
+		s.agentRuns(agent, p.BackupFailed.RunId).
 			Updates(map[string]interface{}{
 				"status":        models.RunFailed,
 				"completed_at":  &now,
 				"error_message": p.BackupFailed.Error,
 			})
 		agentID := agent.ID
-		var jobID *uuid.UUID
-		if run.ID != uuid.Nil {
-			jobID = &run.BackupJobID
-		}
+		jobID := &run.BackupJobID
 		// Dedup key on the run id: a retried/duplicated event for the same
 		// run coalesces into the firing alert instead of spamming email.
 		services.RaiseAlert(s.db, s.mailer, services.AlertInput{
@@ -209,15 +233,15 @@ func (s *Server) handleEvent(agent *models.Agent, evt *pb.AgentEvent) {
 		})
 
 	case *pb.AgentEvent_RestoreStarted:
-		s.db.Model(&models.RestoreJob{}).Where("id = ?", p.RestoreStarted.RestoreId).
+		s.agentRestores(agent, p.RestoreStarted.RestoreId).
 			Updates(map[string]interface{}{"status": models.RestoreRunning, "started_at": &now})
 
 	case *pb.AgentEvent_RestoreCompleted:
-		s.db.Model(&models.RestoreJob{}).Where("id = ?", p.RestoreCompleted.RestoreId).
+		s.agentRestores(agent, p.RestoreCompleted.RestoreId).
 			Updates(map[string]interface{}{"status": models.RestoreCompleted, "completed_at": &now})
 
 	case *pb.AgentEvent_RestoreFailed:
-		s.db.Model(&models.RestoreJob{}).Where("id = ?", p.RestoreFailed.RestoreId).
+		s.agentRestores(agent, p.RestoreFailed.RestoreId).
 			Updates(map[string]interface{}{
 				"status":        models.RestoreFailed,
 				"completed_at":  &now,
@@ -226,7 +250,7 @@ func (s *Server) handleEvent(agent *models.Agent, evt *pb.AgentEvent) {
 		// RESTORE_FAILED was defined but never raised — wire it here so the
 		// restore failure is visible in the alert stream and via email.
 		var restore models.RestoreJob
-		if err := s.db.Where("id = ?", p.RestoreFailed.RestoreId).First(&restore).Error; err == nil {
+		if err := s.agentRestores(agent, p.RestoreFailed.RestoreId).First(&restore).Error; err == nil {
 			agentID := agent.ID
 			services.RaiseAlert(s.db, s.mailer, services.AlertInput{
 				OrgID:        restore.OrganizationID,
@@ -243,8 +267,12 @@ func (s *Server) handleEvent(agent *models.Agent, evt *pb.AgentEvent) {
 }
 
 func (s *Server) ReportProgress(_ context.Context, req *pb.ProgressRequest) (*pb.ProgressResponse, error) {
-	if _, err := s.authenticateAgent(req.AgentId, req.AgentToken); err != nil {
+	agent, err := s.authenticateAgent(req.AgentId, req.AgentToken)
+	if err != nil {
 		return nil, err
+	}
+	if !s.pathAllowed(agent, req.RunId, req.StoragePath) {
+		return nil, errors.New("storage_path is outside the storage target")
 	}
 	now := time.Now()
 	updates := map[string]interface{}{
@@ -267,8 +295,8 @@ func (s *Server) ReportProgress(_ context.Context, req *pb.ProgressRequest) (*pb
 	if req.Error != "" {
 		updates["error_message"] = req.Error
 	}
-	s.db.Model(&models.BackupRun{}).Where("id = ?", req.RunId).Updates(updates)
-	return &pb.ProgressResponse{Accepted: true}, nil
+	res := s.agentRuns(agent, req.RunId).Updates(updates)
+	return &pb.ProgressResponse{Accepted: res.Error == nil && res.RowsAffected > 0}, nil
 }
 
 func (s *Server) GetJobConfig(_ context.Context, req *pb.JobConfigRequest) (*pb.JobConfigResponse, error) {
@@ -279,8 +307,11 @@ func (s *Server) GetJobConfig(_ context.Context, req *pb.JobConfigRequest) (*pb.
 
 	var job models.BackupJob
 	if err := s.db.Preload("Schedule").Preload("StorageTarget").Preload("Connection").
-		Where("id = ? AND agent_id = ?", req.JobId, agent.ID).First(&job).Error; err != nil {
+		Where("id = ? AND agent_id = ? AND organization_id = ?", req.JobId, agent.ID, agent.OrganizationID).First(&job).Error; err != nil {
 		return nil, err
+	}
+	if job.StorageTarget.OrganizationID != agent.OrganizationID {
+		return nil, errors.New("storage target not found")
 	}
 
 	resp := &pb.JobConfigResponse{

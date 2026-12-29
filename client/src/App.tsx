@@ -7,6 +7,7 @@ import AppLayout from './components/AppLayout'
 
 const LoginPage = lazy(() => import('./features/auth/components/LoginPage'))
 const RegisterPage = lazy(() => import('./features/auth/components/RegisterPage'))
+const InvitePage = lazy(() => import('./features/auth/components/InvitePage'))
 const SetupPage = lazy(() => import('./features/setup/SetupPage'))
 const OnboardingPage = lazy(() => import('./features/onboarding/OnboardingPage'))
 const DashboardPage = lazy(() => import('./features/dashboard/components/DashboardPage'))
@@ -55,6 +56,7 @@ const App = () => {
         <Routes>
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
+          <Route path="/invite" element={<InvitePage />} />
           <Route
             path="/setup"
             element={

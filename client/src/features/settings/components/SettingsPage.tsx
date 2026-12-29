@@ -5,12 +5,13 @@ import { useUIStore } from '@/store/uiStore'
 import { usePermissions } from '@/hooks/usePermissions'
 import { useOptimisticQuery } from '@/hooks/useOptimisticQuery'
 import type { OrganizationMember, MemberRole } from '@/types'
-import { UserPlus, UserMinus, Loader2 } from 'lucide-react'
+import { UserMinus, Loader2 } from 'lucide-react'
 import ConfirmDialog from '@/components/ConfirmDialog'
 import Pagination from '@/components/Pagination'
 import { Page, PageHeader } from '@/components/Page'
 import { usePagination } from '@/hooks/usePagination'
 import NotificationsSection from './NotificationsSection'
+import InvitationsSection from './InvitationsSection'
 
 const TABS = ['Organization', 'Team Members', 'Notifications', 'Security']
 
@@ -21,40 +22,26 @@ const roleColor: Record<MemberRole, string> = {
   VIEWER: 'bg-surface-variant text-on-surface-variant',
 }
 
+const ROLES: MemberRole[] = ['OWNER', 'ADMIN', 'OPERATOR', 'VIEWER']
+
 const NO_MEMBERS: OrganizationMember[] = []
 
 const SettingsPage = () => {
   const { currentOrg, user } = useAuthStore()
   const { addToast } = useUIStore()
-  const { canAdmin } = usePermissions()
+  const { canAdmin, canOwn } = usePermissions()
+  const assignableRoles = canOwn ? ROLES : ROLES.filter((r) => r !== 'OWNER')
   const [tab, setTab] = useState(0)
   const fetchMembers = useMemo(
     () => (currentOrg && tab === 1 ? () => memberApi.list(currentOrg.id) : null),
     [currentOrg, tab],
   )
   const onLoadError = useCallback(() => addToast('error', 'Failed to load members'), [addToast])
-  const { value: members, isLoading, reload: loadMembers, mutate } = useOptimisticQuery(NO_MEMBERS, fetchMembers, onLoadError)
+  const { value: members, isLoading, mutate } = useOptimisticQuery(NO_MEMBERS, fetchMembers, onLoadError)
   const pagedMembers = usePagination(members, 8, currentOrg?.id ?? '')
-  const [showInvite, setShowInvite] = useState(false)
-  const [inviteForm, setInviteForm] = useState({ email: '', name: '', password: '', role: 'VIEWER' as MemberRole })
   const [removing, setRemoving] = useState<OrganizationMember | null>(null)
-  const [isInviting, setIsInviting] = useState(false)
   const [pwForm, setPwForm] = useState({ current: '', next: '', confirm: '' })
   const [isPwLoading, setIsPwLoading] = useState(false)
-
-  const handleInvite = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!currentOrg) return
-    setIsInviting(true)
-    try {
-      await memberApi.invite(currentOrg.id, inviteForm.email, inviteForm.name, inviteForm.role, inviteForm.password)
-      addToast('success', `${inviteForm.email} added to organization`)
-      setShowInvite(false)
-      setInviteForm({ email: '', name: '', password: '', role: 'VIEWER' })
-      loadMembers()
-    } catch (err: unknown) { addToast('error', err instanceof Error ? err.message : 'Failed to add member') }
-    finally { setIsInviting(false) }
-  }
 
   const handleRoleChange = async (userId: string, role: MemberRole) => {
     if (!currentOrg) return
@@ -155,15 +142,7 @@ const SettingsPage = () => {
       {/* Members tab */}
       {tab === 1 && (
         <div className="flex flex-col gap-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-[14px] font-semibold text-on-surface">Team Members ({members.length})</h2>
-            {canAdmin && (
-              <button type="button" onClick={() => setShowInvite(true)} className="flex items-center gap-1.5 px-3 h-8 rounded-lg bg-primary text-on-primary text-[12px] font-medium hover:bg-primary/90 transition-colors">
-                <UserPlus size={14} />
-                Add Member
-              </button>
-            )}
-          </div>
+          <h2 className="text-[14px] font-semibold text-on-surface">Team Members ({members.length})</h2>
 
           <div className="flex flex-col rounded-xl bg-surface-container-lowest border border-surface-variant shadow-sm overflow-hidden">
             <div className="overflow-y-auto max-h-[420px]">
@@ -203,14 +182,14 @@ const SettingsPage = () => {
                       <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold uppercase ${roleColor[m.role]}`}>{m.role}</span>
                     </td>
                     <td className="py-3 px-4">
-                      {canAdmin && m.user?.id !== user?.id && (
+                      {canAdmin && (canOwn || m.role !== 'OWNER') && m.user?.id !== user?.id && (
                         <div className="flex items-center gap-2">
                           <select
                             value={m.role}
                             onChange={(e) => handleRoleChange(m.user_id, e.target.value as MemberRole)}
                             className="h-7 px-2 rounded border border-surface-variant bg-surface-container-low text-[12px] text-on-surface focus:outline-none"
                           >
-                            {(['OWNER', 'ADMIN', 'OPERATOR', 'VIEWER'] as MemberRole[]).map((r) => (
+                            {assignableRoles.map((r) => (
                               <option key={r} value={r}>{r}</option>
                             ))}
                           </select>
@@ -235,10 +214,12 @@ const SettingsPage = () => {
             onPage={pagedMembers.setPage}
           />
 
+          {canAdmin && currentOrg && <InvitationsSection key={currentOrg.id} orgId={currentOrg.id} roles={assignableRoles} />}
+
           {removing && (
             <ConfirmDialog
               title={`Remove ${removing.user?.name || removing.user?.email || 'this member'}?`}
-              message="They lose access to this organization immediately. You can add them again later."
+              message="They lose access to this organization immediately. You can invite them again later."
               confirmLabel="Remove Member"
               danger
               onConfirm={() => void handleRemove()}
@@ -246,33 +227,6 @@ const SettingsPage = () => {
             />
           )}
 
-          {/* Invite modal */}
-          {showInvite && (
-            <div className="fixed inset-0 z-[200] flex items-center justify-center">
-              <div className="absolute inset-0 bg-on-surface/30 backdrop-blur-[2px]" onClick={() => setShowInvite(false)} />
-              <div className="relative bg-surface-container-lowest rounded-xl shadow-2xl p-6 w-full max-w-md mx-4 border border-surface-variant">
-                <h2 className="text-[16px] font-semibold text-on-surface mb-4">Add Team Member</h2>
-                <form onSubmit={handleInvite} className="flex flex-col gap-4">
-                  <div><label className="block text-[13px] font-medium text-on-surface-variant mb-1.5">Username *</label><input type="text" value={inviteForm.email} onChange={(e) => setInviteForm((f) => ({ ...f, email: e.target.value }))} required className={inputCls} /></div>
-                  <div><label className="block text-[13px] font-medium text-on-surface-variant mb-1.5">Name</label><input type="text" value={inviteForm.name} onChange={(e) => setInviteForm((f) => ({ ...f, name: e.target.value }))} className={inputCls} /></div>
-                  <div><label className="block text-[13px] font-medium text-on-surface-variant mb-1.5">Initial Password *</label><input type="password" value={inviteForm.password} onChange={(e) => setInviteForm((f) => ({ ...f, password: e.target.value }))} required minLength={8} className={inputCls} /></div>
-                  <div>
-                    <label className="block text-[13px] font-medium text-on-surface-variant mb-1.5">Role *</label>
-                    <select value={inviteForm.role} onChange={(e) => setInviteForm((f) => ({ ...f, role: e.target.value as MemberRole }))} className={inputCls}>
-                      {(['OWNER', 'ADMIN', 'OPERATOR', 'VIEWER'] as MemberRole[]).map((r) => <option key={r} value={r}>{r}</option>)}
-                    </select>
-                  </div>
-                  <div className="flex items-center justify-end gap-3 mt-2">
-                    <button type="button" onClick={() => setShowInvite(false)} className="px-4 h-9 rounded-lg bg-surface-container-lowest border border-surface-variant text-on-surface text-[13px] font-medium hover:bg-surface-container-low transition-colors">Cancel</button>
-                    <button type="submit" disabled={isInviting} className="px-4 h-9 rounded-lg bg-primary text-on-primary text-[13px] font-medium hover:bg-primary/90 transition-colors disabled:opacity-60 flex items-center gap-2">
-                      {isInviting && <Loader2 size={14} className="animate-spin" />}
-                      Add User
-                    </button>
-                  </div>
-                </form>
-              </div>
-            </div>
-          )}
         </div>
       )}
 

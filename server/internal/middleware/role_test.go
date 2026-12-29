@@ -117,7 +117,7 @@ func TestRequireRole_Matrix(t *testing.T) {
 		},
 		// Member management — OWNER, ADMIN only
 		{
-			endpoint:     "POST /members",
+			endpoint:     "POST /invitations",
 			allowedRoles: []models.MemberRole{models.RoleOwner, models.RoleAdmin},
 			wantAllow:    []models.MemberRole{models.RoleOwner, models.RoleAdmin},
 			wantDeny:     []models.MemberRole{models.RoleOperator, models.RoleViewer},

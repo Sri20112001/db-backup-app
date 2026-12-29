@@ -129,6 +129,10 @@ Before pointing VaultGuard at real data, all of these must hold:
       or `verify-full` (see `server/.env.example`), not `disable`.
 - [ ] Root `.env` holds real secrets and is never committed; Jenkins
       supplies them from credentials.
+- [ ] **Outside customers share this server:** `HOSTED_MODE=true`, with
+      `PUBLIC_URL` and `SMTP_*` set. Without it, a customer can use connection
+      tests and webhooks to reach the server's private network, and LOCAL
+      storage paths refer to the server's own disk.
 - [ ] The Postgres host itself is backed up (it holds every job config and
       all run history — losing it loses everything).
 

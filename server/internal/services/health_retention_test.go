@@ -237,3 +237,33 @@ func TestRetentionFollowsPolicy(t *testing.T) {
 		})
 	}
 }
+
+// Agents report the paths, so retention must not trust them.
+func TestRetentionNeverDeletesOutsideTarget(t *testing.T) {
+	for _, hosted := range []bool{false, true} {
+		h, job, dir := retentionFixture(t)
+		h.hosted = hosted
+		run, inside := seedAgedRun(t, h, job, models.RunFailed, 31*24*time.Hour, true)
+		outside := filepath.Join(t.TempDir(), "server.conf")
+		if err := os.WriteFile(outside, []byte("keep"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range []string{outside, dir + "/../" + filepath.Base(filepath.Dir(outside)) + "/server.conf"} {
+			if err := h.db.Create(&models.BackupArtifact{
+				Base: models.Base{ID: uuid.New()}, BackupRunID: run.ID, Name: runIDShort(), StoragePath: p,
+			}).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+		h.enforceRetention()
+		if runExists(t, h, run.ID) {
+			t.Errorf("hosted=%v: expired run must be deleted", hosted)
+		}
+		if _, err := os.Stat(outside); err != nil {
+			t.Errorf("hosted=%v: file outside the target was deleted", hosted)
+		}
+		if _, err := os.Stat(inside); os.IsNotExist(err) == hosted {
+			t.Errorf("hosted=%v: backup inside the target: %v", hosted, err)
+		}
+	}
+}

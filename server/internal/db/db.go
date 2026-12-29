@@ -90,6 +90,7 @@ func Migrate(db *gorm.DB) error {
 		&models.Organization{},
 		&models.User{},
 		&models.OrganizationMember{},
+		&models.Invitation{},
 		&models.Agent{},
 		&models.EnrollmentToken{},
 		&models.Machine{},

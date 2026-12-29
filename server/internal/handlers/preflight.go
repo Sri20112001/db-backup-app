@@ -11,11 +11,12 @@ import (
 )
 
 type PreflightHandler struct {
-	db *gorm.DB
+	db     *gorm.DB
+	hosted bool // see config.HostedMode
 }
 
-func NewPreflightHandler(db *gorm.DB) *PreflightHandler {
-	return &PreflightHandler{db: db}
+func NewPreflightHandler(db *gorm.DB, hosted bool) *PreflightHandler {
+	return &PreflightHandler{db: db, hosted: hosted}
 }
 
 type preflightCheck struct {
@@ -100,6 +101,13 @@ func (h *PreflightHandler) checkStorageReachable(job models.BackupJob) preflight
 	if job.StorageTarget.Type == models.StorageLocal {
 		if job.StorageTarget.Path == "" {
 			return preflightCheck{Name: "Storage reachable", Status: "FAIL", Detail: "LOCAL storage target has no path configured"}
+		}
+		if h.hosted {
+			return preflightCheck{
+				Name:   "Storage reachable",
+				Status: "WARN",
+				Detail: "The path is on the agent's machine; the agent checks it at runtime",
+			}
 		}
 		if _, err := os.Stat(job.StorageTarget.Path); err != nil {
 			return preflightCheck{

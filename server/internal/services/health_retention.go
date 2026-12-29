@@ -11,7 +11,7 @@ import (
 
 // enforceRetention deletes backup runs (and their artifacts/chunks) older
 // than retention_days — including the actual archive files for LOCAL storage
-// targets. S3/SMB targets have no server-side client yet, so their files are
+// targets (never in hosted mode, see deleteRunFiles). S3/SMB targets have no server-side client yet, so their files are
 // left in place and flagged loudly: configure bucket lifecycle/Object Lock
 // expiry there until remote deletion lands.
 //
@@ -122,7 +122,7 @@ func (h *HealthMonitor) deleteRuns(runs []models.BackupRun) error {
 					Msg("retention: storage target gone, skipping file delete")
 				continue
 			}
-			deleteRunFiles(run, target, artifactsByRun[run.ID])
+			h.deleteRunFiles(run, target, artifactsByRun[run.ID])
 		}
 
 		// Delete chunks → artifacts → runs in order
@@ -151,13 +151,23 @@ func (h *HealthMonitor) deleteRuns(runs []models.BackupRun) error {
 // storage target is LOCAL (the only type the server can reach). Missing
 // files are fine (already cleaned); failures are logged, never fatal — the
 // DB rows still go away so history stays truthful about retention.
-func deleteRunFiles(run models.BackupRun, target models.StorageTarget, artifacts []models.BackupArtifact) {
+//
+// The paths come from the customer's agent, so only files inside the target's
+// directory are ever removed. In hosted mode nothing is: a LOCAL path then
+// names a file on the customer's machine, and the same path on this server is
+// somebody else's file.
+func (h *HealthMonitor) deleteRunFiles(run models.BackupRun, target models.StorageTarget, artifacts []models.BackupArtifact) {
 	if target.Type != models.StorageLocal {
 		log.Warn().
 			Str("run_id", run.ID.String()).
 			Str("storage", string(target.Type)).
 			Str("path", run.StoragePath).
 			Msg("retention: remote file left in place (no server-side client) — expire it with bucket lifecycle rules")
+		return
+	}
+	if h.hosted {
+		log.Warn().Str("run_id", run.ID.String()).
+			Msg("retention: file left on the customer's machine (hosted mode)")
 		return
 	}
 	seen := map[string]bool{}
@@ -170,6 +180,11 @@ func deleteRunFiles(run models.BackupRun, target models.StorageTarget, artifacts
 			continue
 		}
 		seen[p] = true
+		if !pathWithin(target.Path, p) {
+			log.Warn().Str("run_id", run.ID.String()).Str("path", p).
+				Msg("retention: refusing to delete a file outside the storage target")
+			continue
+		}
 		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
 			log.Warn().Err(err).Str("path", p).Msg("retention: file delete failed")
 		}
