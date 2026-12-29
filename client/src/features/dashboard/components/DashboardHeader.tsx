@@ -8,23 +8,25 @@ interface DashboardHeaderProps {
   onNewJob?: () => void
 }
 
+const agentsDot = ({ agents_online, agents_offline }: DashboardOverview) => {
+  if (agents_offline > 0) return 'bg-error'
+  return agents_online > 0 ? 'bg-success' : 'bg-inactive'
+}
+
 const DashboardHeader = ({ overview, onNewJob }: DashboardHeaderProps) => (
   <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 shrink-0">
     <div className="flex items-baseline gap-3 min-w-0">
       <h1 className="text-[18px] font-heading font-semibold text-on-surface tracking-tight whitespace-nowrap">Command Center</h1>
-      <p className="text-[11px] text-on-surface-variant truncate hidden xl:block">
-        Live status of backup infrastructure, agent nodes, and replication pipelines.
+      <p className="text-[13px] text-on-surface-variant truncate hidden xl:block">
+        Backups, agents and storage at a glance.
       </p>
     </div>
     <div className="flex items-center gap-2 shrink-0">
       {overview && (
         <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-surface-container-lowest shadow-sm border border-surface-variant">
-          <span className="relative flex h-2 w-2">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-75" />
-            <span className="relative inline-flex rounded-full h-2 w-2 bg-primary" />
-          </span>
+          <span className={`h-2 w-2 rounded-full ${agentsDot(overview)}`} />
           <span className="text-[12px] font-medium text-on-surface whitespace-nowrap">
-            Agents: <strong className="text-on-primary-container">{overview.agents_online}/{overview.agents_online + overview.agents_offline} Online</strong>
+            Agents: <strong className="font-semibold">{overview.agents_online}/{overview.agents_online + overview.agents_offline} online</strong>
           </span>
         </div>
       )}

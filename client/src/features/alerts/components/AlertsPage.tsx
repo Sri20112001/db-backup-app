@@ -267,7 +267,7 @@ const AlertsPage = () => {
           >
             {t.label}
             {t.value === 'firing' && firingCount > 0 && (
-              <span className={`ml-1.5 px-1.5 py-0.5 rounded-full text-[10px] ${statusFilter === t.value ? 'bg-on-primary/20' : 'bg-error-container text-error'}`}>
+              <span className={`ml-1.5 px-1.5 py-0.5 rounded-full text-[11px] ${statusFilter === t.value ? 'bg-on-primary/20' : 'bg-error-container text-error'}`}>
                 {firingCount}
               </span>
             )}
@@ -351,7 +351,7 @@ const AlertsPage = () => {
         <div className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-4 pr-0.5">
           {groupKeys.map((group) => (
             <div key={group} className="flex flex-col gap-2">
-              <span className="text-[12px] font-semibold uppercase tracking-wider text-on-surface-variant px-1">{group}</span>
+              <span className="text-[12px] font-semibold text-on-surface-variant px-1">{group}</span>
               {grouped[group].map((alert) => (
                 <AlertCard
                   key={alert.id}

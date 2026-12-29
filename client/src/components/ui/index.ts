@@ -1,7 +1,6 @@
 export * from './card'
 export * from './modal'
 export { default as Action3DButton } from './Action3DButton'
-export { default as CountUp } from './CountUp'
 export { Logo } from './Logo'
 export { default as NeoToggle } from './NeoToggle'
 export { default as SearchInput } from './SearchInput'

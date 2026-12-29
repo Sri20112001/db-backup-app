@@ -66,7 +66,7 @@ const OnboardingPage = () => {
 
       <aside className="hidden lg:flex w-[280px] shrink-0 flex-col gap-8 p-8 bg-surface-container-lowest border-r border-surface-variant">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-surface-container-highest flex items-center justify-center border border-outline-variant/30 shadow-inner">
+          <div className="w-10 h-10 rounded-xl bg-surface-container-highest flex items-center justify-center border border-outline-variant/30">
             <Logo className="w-6 h-6" />
           </div>
           <div>

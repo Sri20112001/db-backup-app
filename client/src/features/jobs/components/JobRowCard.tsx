@@ -1,6 +1,5 @@
 import { Archive, Clock, Cloud, History, MoreVertical, Pencil, Play } from 'lucide-react'
 import StatusBadge from '@/components/StatusBadge'
-import Action3DButton from '@/components/ui/Action3DButton'
 import {
   DbfIcon,
   FileSystemIcon,
@@ -9,6 +8,7 @@ import {
   PostgresIcon,
 } from '@/components/ui/SourceIcons'
 import { typeLabel } from '@/components/ui/typeLabel'
+import { describeSchedule } from '@/utils/schedule'
 import type { BackupJob } from '@/types'
 
 const SOURCE_ICON = {
@@ -40,6 +40,7 @@ export default function JobRowCard({
   canOperate,
   canAdmin,
 }: JobRowCardProps) {
+  const schedule = job.schedule ? describeSchedule(job.schedule.cron_expr, job.schedule.timezone) : 'No schedule'
   const SourceIcon = SOURCE_ICON[job.source_type] ?? Archive
 
   return (
@@ -53,13 +54,10 @@ export default function JobRowCard({
           onOpen(job.id)
         }
       }}
-      className="group relative flex flex-col xl:grid xl:grid-cols-12 gap-3 xl:gap-4 items-stretch xl:items-center p-4 rounded-xl bg-surface-container-lowest shadow-sm hover:shadow-md transition-shadow duration-150 cursor-pointer border border-surface-variant focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+      className="group relative flex flex-col xl:grid xl:grid-cols-12 gap-3 xl:gap-4 items-stretch xl:items-center p-4 rounded-xl bg-surface-container-lowest shadow-sm hover:border-outline transition-colors cursor-pointer border border-surface-variant focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
     >
-      {/* Accent status stripe */}
-      <div className={`absolute left-0 top-0 bottom-0 w-1.5 ${job.enabled ? 'bg-primary' : 'bg-outline-variant'}`} />
-
       {/* Workload & Source */}
-      <div className="xl:col-span-4 flex items-start gap-3 pl-2 min-w-0">
+      <div className="xl:col-span-4 flex items-start gap-3 min-w-0">
         <div
           className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${
             job.enabled
@@ -72,11 +70,11 @@ export default function JobRowCard({
         <div className="flex flex-col min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
             <span className="text-[14px] font-semibold text-on-surface truncate">{job.name}</span>
-            <span className="px-2 py-0.5 rounded bg-surface-container-high text-on-surface-variant text-[11px] font-medium uppercase tracking-wide">
+            <span className="px-2 py-0.5 rounded bg-surface-container-high text-on-surface-variant text-[11px] font-medium">
               {typeLabel(job.source_type)}
             </span>
             {job.encrypted && (
-              <span className="px-1.5 py-0.5 rounded bg-primary-container text-primary text-[10px] font-semibold uppercase">
+              <span className="px-1.5 py-0.5 rounded bg-surface-container-high text-on-surface-variant text-[11px] font-medium">
                 AES-256
               </span>
             )}
@@ -92,7 +90,7 @@ export default function JobRowCard({
         <div className="flex items-center gap-1.5 font-mono text-[12px] text-on-surface">
           <span
             className={`w-2 h-2 rounded-full shrink-0 ${
-              job.agent?.status === 'ONLINE' ? 'bg-primary' : 'bg-inactive'
+              job.agent?.status === 'ONLINE' ? 'bg-success' : 'bg-inactive'
             }`}
           />
           <span className="font-medium truncate">{job.agent?.name ?? '—'}</span>
@@ -107,7 +105,7 @@ export default function JobRowCard({
       <div className="xl:col-span-2 flex flex-col gap-1 min-w-0">
         <div className="flex items-center gap-1.5 text-[13px] text-on-surface">
           <Clock size={14} className="text-on-surface-variant shrink-0" />
-          <span className="truncate">{job.schedule?.cron_expr ?? 'No schedule'}</span>
+          <span className="truncate" title={schedule}>{schedule.replace(/ \([^)]*\)$/, '')}</span>
         </div>
         <div className="flex items-center gap-1.5 text-[11px] text-on-surface-variant">
           <History size={12} className="shrink-0" />
@@ -117,9 +115,9 @@ export default function JobRowCard({
 
       {/* Status */}
       <div className="xl:col-span-2 flex flex-col gap-1">
-        <StatusBadge status={job.enabled ? 'ONLINE' : 'OFFLINE'} size="sm" />
+        <StatusBadge status={job.enabled ? 'ENABLED' : 'DISABLED'} size="sm" />
         <span className="text-[11px] text-on-surface-variant">
-          {job.mode === 'COMPRESSED' ? 'Zstandard' : 'Normal'} mode
+          {job.mode === 'COMPRESSED' ? 'Compressed' : 'Not compressed'}
         </span>
       </div>
 
@@ -129,17 +127,18 @@ export default function JobRowCard({
         onClick={(e) => e.stopPropagation()}
       >
         {canOperate && (
-          <Action3DButton
+          <button
+            type="button"
             onClick={(e) => {
               e.stopPropagation()
               onRunNow(job)
             }}
             disabled={isStarting}
-            className="!px-2.5 !h-8 !text-[12px]"
+            className="inline-flex items-center gap-1.5 px-2.5 h-8 rounded-lg bg-primary/10 text-primary text-[12px] font-medium whitespace-nowrap hover:bg-primary hover:text-on-primary transition-colors disabled:opacity-50"
           >
-            <Play size={14} className="text-on-primary" />
+            <Play size={14} />
             {isStarting ? 'Starting…' : 'Run Now'}
-          </Action3DButton>
+          </button>
         )}
 
         {canAdmin && (

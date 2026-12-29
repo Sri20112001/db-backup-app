@@ -19,7 +19,7 @@ import JobRowCard from './JobRowCard'
 const SOURCE_FILTERS: { label: string; value: BackupSourceType | '' }[] = [
   { label: 'All', value: '' },
   { label: 'Filesystem', value: 'FILESYSTEM' },
-  { label: 'MSSQL Server', value: 'MSSQL_SERVER' },
+  { label: 'SQL Server', value: 'MSSQL_SERVER' },
   { label: 'PostgreSQL', value: 'POSTGRES' },
   { label: 'MongoDB', value: 'MONGODB' },
   { label: 'DBF Dataset', value: 'DBF' },
@@ -64,11 +64,11 @@ const JobsPage = () => {
           <>
             Backup Jobs
             <span className="px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface-variant text-[12px] font-medium">
-              {counts.total} Workloads
+              {counts.total} jobs
             </span>
           </>
         }
-        description="Configure, schedule, and monitor backup policies."
+        description="What is backed up, when, and where it goes."
         actions={
           canOperate && (
             <Action3DButton onClick={() => setShowNew(true)}>
@@ -123,9 +123,9 @@ const JobsPage = () => {
       </div>
 
       {/* Column headers */}
-      <div className="hidden xl:grid grid-cols-12 gap-4 px-5 py-2 shrink-0 text-[12px] font-semibold uppercase tracking-wider text-on-surface-variant">
-        <div className="col-span-4">Workload & Source</div>
-        <div className="col-span-2">Agent & Storage</div>
+      <div className="hidden xl:grid grid-cols-12 gap-4 px-5 py-2 shrink-0 text-[12px] font-semibold text-on-surface-variant">
+        <div className="col-span-4">Job and source</div>
+        <div className="col-span-2">Agent and storage</div>
         <div className="col-span-2">Schedule</div>
         <div className="col-span-2">Status</div>
         <div className="col-span-2 text-right">Actions</div>

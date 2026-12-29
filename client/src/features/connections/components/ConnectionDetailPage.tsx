@@ -159,7 +159,7 @@ const ConnectionDetailPage = () => {
           <button type="button" onClick={() => setActiveTab('databases')} className={tabCls(activeTab === 'databases')}>
             <Database size={15} />
             <span>Databases &amp; Schemas</span>
-            <span className="px-1.5 py-0.5 rounded-full bg-surface-container-high font-mono text-[10px]">
+            <span className="px-1.5 py-0.5 rounded-full bg-surface-container-high font-mono text-[11px]">
               {c.databases.length}
             </span>
             {activeTab === 'databases' && <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-primary" />}
@@ -218,7 +218,7 @@ const ConnectionDetailPage = () => {
                               <p className={`font-mono text-[12px] truncate ${isSelected ? 'font-semibold text-on-surface' : 'text-on-surface'}`}>
                                 {db.name}
                               </p>
-                              <div className="flex items-center gap-2 font-mono text-[10px] text-on-surface-variant mt-0.5">
+                              <div className="flex items-center gap-2 font-mono text-[11px] text-on-surface-variant mt-0.5">
                                 <span>{fmtSize(db.size_bytes)}</span>
                                 {db.table_count >= 0 && (
                                   <>
@@ -255,7 +255,7 @@ const ConnectionDetailPage = () => {
                     <div className="p-4 border-b border-surface-variant bg-surface-container-lowest flex items-center justify-between gap-3 shrink-0">
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
-                          <span className="text-[11px] font-bold uppercase tracking-wider text-on-surface-variant">Inspecting Schema</span>
+                          <span className="text-[11px] font-bold text-on-surface-variant">Inspecting Schema</span>
                           <span className="text-[11px] text-on-surface-variant">&bull;</span>
                           <span className="font-mono text-[12px] font-bold text-on-surface truncate">{selectedDb}</span>
                         </div>
@@ -320,7 +320,7 @@ const ConnectionDetailPage = () => {
                         </div>
                       ) : (
                         <table className="w-full text-left border-collapse">
-                          <thead className="sticky top-0 bg-surface-container-low text-[10px] uppercase font-semibold text-on-surface-variant tracking-wider border-b border-surface-variant">
+                          <thead className="sticky top-0 bg-surface-container-low text-[11px] uppercase font-semibold text-on-surface-variant tracking-wider border-b border-surface-variant">
                             <tr>
                               <th className="py-2 px-4">Entity</th>
                               <th className="py-2 px-4 text-right">Rows</th>
@@ -364,24 +364,24 @@ const ConnectionDetailPage = () => {
             <div className="flex-1 overflow-y-auto p-5 space-y-5">
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
                 <div className="p-3.5 rounded-xl border border-surface-variant bg-surface-container-low/40">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant">Engine</span>
+                  <span className="text-[11px] font-bold text-on-surface-variant">Engine</span>
                   <p className="flex items-center gap-2 text-[14px] font-bold text-on-surface capitalize mt-0.5">
                     <DbTypeIcon type={c.type} size={16} />
                     {typeLabel(c.type)}
                   </p>
                 </div>
                 <div className="p-3.5 rounded-xl border border-surface-variant bg-surface-container-low/40">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant">Port</span>
+                  <span className="text-[11px] font-bold text-on-surface-variant">Port</span>
                   <p className="text-[14px] font-mono font-bold text-on-surface mt-0.5">{c.port}</p>
                 </div>
                 <div className="p-3.5 rounded-xl border border-surface-variant bg-surface-container-low/40">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant">Authenticated User</span>
+                  <span className="text-[11px] font-bold text-on-surface-variant">Authenticated User</span>
                   <p className="text-[14px] font-mono font-medium text-on-surface truncate mt-0.5">
                     {c.username || '— (no auth)'}
                   </p>
                 </div>
                 <div className="p-3.5 rounded-xl border border-surface-variant bg-surface-container-low/40">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant">Agent Host</span>
+                  <span className="text-[11px] font-bold text-on-surface-variant">Agent Host</span>
                   <p className="text-[14px] font-semibold text-on-surface truncate mt-0.5 flex items-center gap-1.5">
                     <span className={`w-2 h-2 rounded-full ${agentOnline ? 'bg-success' : 'bg-surface-variant'}`} />
                     {agentName}

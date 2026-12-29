@@ -11,7 +11,7 @@ const SlaStatusIcon = ({ status }: { status: string }) => {
     return (
       <span className="inline-flex items-center gap-0.5 font-semibold">
         <XCircle size={11} className="shrink-0" />
-        BREACH
+        Over
       </span>
     )
   }
@@ -44,14 +44,8 @@ const byRecency = (a: JobHealth, b: JobHealth) =>
 const JobsPanel = ({ health, isLoading, startingIds, onRunNow, onNewJob, onSelectJob, onViewAll }: JobsPanelProps) => (
   <div className="flex flex-col flex-1 min-h-0 rounded-lg bg-surface-container-lowest shadow-sm overflow-hidden border border-surface-variant">
     <div className="px-4 py-2.5 bg-surface-container-low/30 flex items-center justify-between shrink-0">
-      <div className="flex items-center gap-2">
-        <span className="relative flex h-2 w-2">
-          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-75" />
-          <span className="relative inline-flex rounded-full h-2 w-2 bg-primary" />
-        </span>
-        <h2 className="text-[13px] font-semibold text-on-surface">Recent Workloads</h2>
-      </div>
-      <span className="text-[11px] font-mono text-on-surface-variant" title={`${health.length} workloads in total — open the jobs page for all of them`}>
+      <h2 className="text-[13px] font-semibold text-on-surface">Recent jobs</h2>
+      <span className="text-[12px] text-on-surface-variant" title={`${health.length} jobs in total — open the jobs page for all of them`}>
         {isLoading || health.length === 0 ? '' : `top ${Math.min(MAX_JOBS, health.length)} of ${health.length}`}
       </span>
     </div>
@@ -94,7 +88,7 @@ const JobsPanel = ({ health, isLoading, startingIds, onRunNow, onNewJob, onSelec
               <p className="text-[11px] text-on-surface-variant mt-0.5 truncate">
                 {job.last_success_at ? formatRelative(job.last_success_at) : job.last_failure_at ? 'Never succeeded' : 'Never run'}
                 {job.next_run_at ? ` · next ${formatRelative(job.next_run_at)}` : ''}
-                {' · '}{job.recovery_points} pts
+                {' · '}{job.recovery_points} restore points
               </p>
               {(job.rpo_target_minutes > 0 || job.sla_target_minutes > 0) && (
                 <p className="text-[11px] mt-0.5 truncate flex items-center gap-1.5">
@@ -138,7 +132,7 @@ const JobsPanel = ({ health, isLoading, startingIds, onRunNow, onNewJob, onSelec
         onClick={onViewAll}
         className="flex items-center justify-center gap-1.5 px-4 py-2 text-[12px] font-medium text-primary bg-surface-container-low/40 hover:bg-surface-container-low transition-colors shrink-0"
       >
-        View all {health.length} workloads
+        View all {health.length} jobs
         <ArrowRight size={13} />
       </button>
     )}

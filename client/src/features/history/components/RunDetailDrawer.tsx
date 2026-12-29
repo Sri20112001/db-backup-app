@@ -4,6 +4,7 @@ import { useAuthStore } from '@/store/authStore'
 import { useUIStore } from '@/store/uiStore'
 import { usePermissions } from '@/hooks/usePermissions'
 import type { BackupRun, BackupArtifact } from '@/types'
+import { typeLabel } from '@/components/ui/typeLabel'
 import StatusBadge from '@/components/StatusBadge'
 import { formatBytes, formatDuration, formatDate, truncate } from '@/utils/format'
 import { X, Check, Loader2, ShieldCheck, Terminal } from 'lucide-react'
@@ -113,7 +114,7 @@ const RunDetailDrawer = ({ runId }: { runId: string }) => {
                     <div className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold transition-colors ${STEP_CLASSES[step.state]}`}>
                       {step.state === 'done' ? <Check size={12} /> : step.state === 'stopped' ? <X size={12} /> : i + 1}
                     </div>
-                    <span className={`text-[10px] mt-1 text-center leading-tight ${step.state === 'stopped' ? 'text-error font-semibold' : 'text-on-surface-variant'}`}>
+                    <span className={`text-[11px] mt-1 text-center leading-tight ${step.state === 'stopped' ? 'text-error font-semibold' : 'text-on-surface-variant'}`}>
                       {step.label}
                     </span>
                   </div>
@@ -133,7 +134,7 @@ const RunDetailDrawer = ({ runId }: { runId: string }) => {
                 { label: 'Duration', value: formatDuration(run.duration_seconds) },
               ].map((m) => (
                 <div key={m.label} className="p-3 rounded-lg bg-surface-container-low border border-surface-variant">
-                  <p className="text-[11px] text-on-surface-variant uppercase tracking-wider font-semibold">{m.label}</p>
+                  <p className="text-[11px] text-on-surface-variant font-semibold">{m.label}</p>
                   <p className="text-[16px] font-bold text-on-surface mt-0.5">{m.value}</p>
                 </div>
               ))}
@@ -141,7 +142,7 @@ const RunDetailDrawer = ({ runId }: { runId: string }) => {
 
             {/* Details */}
             <div className="flex flex-col gap-2">
-              <h3 className="text-[12px] font-semibold uppercase tracking-wider text-on-surface-variant">Details</h3>
+              <h3 className="text-[12px] font-semibold text-on-surface-variant">Details</h3>
               <div className="flex flex-col gap-1.5 text-[13px]">
                 {[
                   { label: 'Job', value: run.backup_job?.name },
@@ -150,7 +151,7 @@ const RunDetailDrawer = ({ runId }: { runId: string }) => {
                     : []),
                   { label: 'Started', value: formatDate(run.started_at) },
                   { label: 'Completed', value: formatDate(run.completed_at) },
-                  { label: 'Source Type', value: run.source_type || run.backup_job?.source_type },
+                  { label: 'Source Type', value: typeLabel(run.source_type || run.backup_job?.source_type) },
                   { label: 'Storage Path', value: normalizeWindowsPath(run.storage_path), mono: true },
                   { label: 'Checksum', value: run.checksum, mono: true },
                 ].map((d) => d.value ? (
@@ -175,7 +176,7 @@ const RunDetailDrawer = ({ runId }: { runId: string }) => {
             {/* Artifacts */}
             {artifacts.length > 0 && (
               <div className="flex flex-col gap-2">
-                <h3 className="text-[12px] font-semibold uppercase tracking-wider text-on-surface-variant">
+                <h3 className="text-[12px] font-semibold text-on-surface-variant">
                   Artifacts ({artifacts.length})
                 </h3>
                 <div className="flex flex-col gap-1.5">
@@ -185,10 +186,10 @@ const RunDetailDrawer = ({ runId }: { runId: string }) => {
                         <p className="text-[13px] font-medium text-on-surface truncate">
                           {a.name}
                           {a.verification_status === 'VERIFIED' && (
-                            <span className="ml-1.5 px-1.5 py-0.5 rounded bg-primary-container text-on-primary-container text-[10px] font-medium">Verified</span>
+                            <span className="ml-1.5 px-1.5 py-0.5 rounded bg-primary-container text-on-primary-container text-[11px] font-medium">Verified</span>
                           )}
                           {a.verification_status === 'FAILED' && (
-                            <span className="ml-1.5 px-1.5 py-0.5 rounded bg-error-container text-error text-[10px] font-medium">Failed</span>
+                            <span className="ml-1.5 px-1.5 py-0.5 rounded bg-error-container text-error text-[11px] font-medium">Failed</span>
                           )}
                         </p>
                         <p className="font-mono text-[11px] text-on-surface-variant">{truncate(a.checksum, 8)}</p>
@@ -203,7 +204,7 @@ const RunDetailDrawer = ({ runId }: { runId: string }) => {
             {/* Live log */}
             {(liveLines.length > 0 || run.status === 'RUNNING' || run.status === 'UPLOADING') && (
               <div className="flex flex-col gap-2">
-                <h3 className="text-[12px] font-semibold uppercase tracking-wider text-on-surface-variant flex items-center gap-1.5">
+                <h3 className="text-[12px] font-semibold text-on-surface-variant flex items-center gap-1.5">
                   <Terminal size={13} />
                   Live Log
                   {(run.status === 'RUNNING' || run.status === 'UPLOADING') && (

@@ -64,15 +64,15 @@ export const AlertCard = ({
           <p className={`text-[14px] font-medium text-on-surface ${!alert.read && !dimmed ? 'font-semibold' : ''}`}>
             {alert.title}
           </p>
-          <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-medium ${severityChip[alert.severity]}`}>
+          <span className={`px-1.5 py-0.5 rounded-full text-[11px] font-medium ${severityChip[alert.severity]}`}>
             {alert.severity}
           </span>
-          <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-medium ${sc.cls}`}>
+          <span className={`px-1.5 py-0.5 rounded-full text-[11px] font-medium ${sc.cls}`}>
             {sc.label}
           </span>
           {alert.occurrence_count > 1 && (
             <span
-              className="px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-surface-variant text-on-surface-variant flex items-center gap-0.5"
+              className="px-1.5 py-0.5 rounded-full text-[11px] font-medium bg-surface-variant text-on-surface-variant flex items-center gap-0.5"
               title={`Seen ${alert.occurrence_count} times, last ${alert.last_occurred_at ? formatRelative(alert.last_occurred_at) : formatRelative(alert.created_at)}`}
             >
               <CircleDot size={10} />

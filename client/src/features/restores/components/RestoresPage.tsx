@@ -130,7 +130,7 @@ const RestoresPage = () => {
           {restores.map((r) => (
             <div
               key={r.id}
-              className="flex items-center gap-4 p-4 rounded-xl bg-surface-container-lowest border border-surface-variant shadow-sm hover:shadow-md transition-all"
+              className="flex items-center gap-4 p-4 rounded-xl bg-surface-container-lowest border border-surface-variant shadow-sm hover:border-outline transition-all"
             >
               <StatusBadge status={r.status} />
               <div className="flex-1 min-w-0">

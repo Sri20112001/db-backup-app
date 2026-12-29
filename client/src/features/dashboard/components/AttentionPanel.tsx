@@ -1,9 +1,11 @@
-import { AlertTriangle, ArrowRight, CheckCircle2, ChevronRight, Play, TrendingDown } from 'lucide-react'
+import { AlertTriangle, ArrowRight, CheckCircle2, ChevronRight, Clock, Play, TrendingDown } from 'lucide-react'
 import StatusBadge from '@/components/StatusBadge'
 import { formatRelative } from '@/utils/format'
 import type { JobHealth, SizeAnomaly } from '@/types'
 
 interface AttentionPanelProps {
+  /** Every job, used to tell "all healthy" from "nothing has run yet". */
+  jobs: JobHealth[]
   failedJobs: JobHealth[]
   anomalies: SizeAnomaly[]
   isLoading: boolean
@@ -17,7 +19,7 @@ interface AttentionPanelProps {
 
 // Actionable issues lane: failed/warning jobs (with instant run + details)
 // and backup-size anomalies. Collapses to a slim all-clear strip when empty.
-const AttentionPanel = ({ failedJobs, anomalies, isLoading, startingIds, onRunNow, onSelectJob, onReviewAlerts }: AttentionPanelProps) => {
+const AttentionPanel = ({ jobs, failedJobs, anomalies, isLoading, startingIds, onRunNow, onSelectJob, onReviewAlerts }: AttentionPanelProps) => {
   // While the first load is in flight we have no data yet — show a neutral
   // placeholder rather than a premature (and false) all-clear.
   if (isLoading) {
@@ -31,12 +33,28 @@ const AttentionPanel = ({ failedJobs, anomalies, isLoading, startingIds, onRunNo
 
   const empty = failedJobs.length === 0 && anomalies.length === 0
 
+  // No jobs means nothing is protected yet, so there is nothing to call healthy.
+  if (empty && jobs.length === 0) return null
+
+  const notRun = jobs.filter((j) => j.status === 'UNKNOWN').length
+
+  if (empty && notRun > 0) {
+    return (
+      <div className="flex items-center gap-2.5 px-4 py-2 rounded-lg bg-surface-container-lowest border border-surface-variant shrink-0">
+        <Clock size={15} className="text-on-surface-variant shrink-0" />
+        <p className="text-[13px] text-on-surface">
+          No failures. {notRun} of {jobs.length} {jobs.length === 1 ? 'job hasn’t' : 'jobs haven’t'} completed a backup yet.
+        </p>
+      </div>
+    )
+  }
+
   if (empty) {
     return (
       <div className="flex items-center gap-2.5 px-4 py-2 rounded-lg bg-success-container border border-success/30 shrink-0">
         <CheckCircle2 size={15} className="text-success shrink-0" />
         <p className="text-[13px] font-medium text-on-success-container">
-          All clear — every backup job is healthy.
+          All clear. Every backup job is healthy.
         </p>
       </div>
     )

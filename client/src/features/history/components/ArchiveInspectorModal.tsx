@@ -152,7 +152,7 @@ export const ArchiveInspectorModal = ({
                   {inspection.tables.length > 0 && (
                     <div className="flex flex-col gap-2">
                       <div className="flex items-center justify-between">
-                        <span className="text-[12px] font-semibold uppercase tracking-wider text-on-surface-variant flex items-center gap-1.5">
+                        <span className="text-[12px] font-semibold text-on-surface-variant flex items-center gap-1.5">
                           <Table2 size={14} />
                           Identified Objects ({inspection.tables.length})
                         </span>
@@ -175,7 +175,7 @@ export const ArchiveInspectorModal = ({
                               <span className="text-on-surface-variant">{t.schema}.</span>
                               <span className="text-on-surface font-medium">{t.name}</span>
                             </div>
-                            <span className="px-1.5 py-0.2 rounded text-[10px] font-medium bg-surface-container-high text-on-surface-variant">
+                            <span className="px-1.5 py-0.2 rounded text-[11px] font-medium bg-surface-container-high text-on-surface-variant">
                               {t.type}
                             </span>
                           </div>
@@ -187,7 +187,7 @@ export const ArchiveInspectorModal = ({
                   {/* Tar Files List */}
                   {inspection.files && inspection.files.length > 0 && (
                     <div className="flex flex-col gap-2">
-                      <span className="text-[12px] font-semibold uppercase tracking-wider text-on-surface-variant flex items-center gap-1.5">
+                      <span className="text-[12px] font-semibold text-on-surface-variant flex items-center gap-1.5">
                         <Layers size={14} />
                         Archive File Tree ({inspection.files.length})
                       </span>

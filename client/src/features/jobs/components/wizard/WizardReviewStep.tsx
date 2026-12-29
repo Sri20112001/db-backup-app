@@ -77,7 +77,7 @@ export default function WizardReviewStep({
       <div className="grid grid-cols-2 gap-x-8 gap-y-3 text-[13px]">
         {reviewItems.map((r) => (
           <div key={r.label} className="flex flex-col gap-0.5">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">
+            <span className="text-[11px] font-semibold text-on-surface-variant">
               {r.label}
             </span>
             <span className={`text-on-surface ${r.mono ? 'font-mono text-[12px]' : 'font-medium'}`}>

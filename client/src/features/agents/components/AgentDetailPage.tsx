@@ -6,6 +6,8 @@ import { useUIStore } from '@/store/uiStore'
 import { usePermissions } from '@/hooks/usePermissions'
 import { useOptimisticQuery } from '@/hooks/useOptimisticQuery'
 import type { Agent, Machine, BackupJob } from '@/types'
+import { typeLabel } from '@/components/ui/typeLabel'
+import { describeSchedule } from '@/utils/schedule'
 import StatusBadge from '@/components/StatusBadge'
 import { Page } from '@/components/Page'
 import Pagination from '@/components/Pagination'
@@ -149,7 +151,7 @@ const AgentDetailPage = () => {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Machines */}
         <div className="flex flex-col gap-3">
-          <h2 className="text-[13px] font-semibold uppercase tracking-wider text-on-surface-variant flex items-center gap-2">
+          <h2 className="text-[13px] font-semibold text-on-surface-variant flex items-center gap-2">
             <Monitor size={14} />
             Registered Machines ({machines.length})
           </h2>
@@ -181,7 +183,7 @@ const AgentDetailPage = () => {
 
         {/* Backup jobs */}
         <div className="flex flex-col gap-3">
-          <h2 className="text-[13px] font-semibold uppercase tracking-wider text-on-surface-variant flex items-center gap-2">
+          <h2 className="text-[13px] font-semibold text-on-surface-variant flex items-center gap-2">
             <Archive size={14} />
             Assigned Backup Jobs ({jobs.length})
           </h2>
@@ -201,15 +203,15 @@ const AgentDetailPage = () => {
                   key={job.id}
                   type="button"
                   onClick={() => navigate(`/jobs/${job.id}`)}
-                  className="flex items-center justify-between p-4 rounded-xl bg-surface-container-lowest border border-surface-variant shadow-sm hover:shadow-md transition-all text-left"
+                  className="flex items-center justify-between p-4 rounded-xl bg-surface-container-lowest border border-surface-variant shadow-sm hover:border-outline transition-all text-left"
                 >
                   <div>
                     <p className="text-[14px] font-semibold text-on-surface">{job.name}</p>
                     <p className="text-[12px] text-on-surface-variant mt-0.5">
-                      {job.source_type.replace('_', ' ')} · {job.schedule?.cron_expr ?? 'No schedule'}
+                      {typeLabel(job.source_type)} · {job.schedule ? describeSchedule(job.schedule.cron_expr, job.schedule.timezone) : 'No schedule'}
                     </p>
                   </div>
-                  <StatusBadge status={job.enabled ? 'ONLINE' : 'OFFLINE'} size="sm" />
+                  <StatusBadge status={job.enabled ? 'ENABLED' : 'DISABLED'} size="sm" />
                 </button>
               ))}
               <Pagination
@@ -226,7 +228,7 @@ const AgentDetailPage = () => {
 
       {/* Agent details */}
       <div className="p-5 rounded-xl bg-surface-container-lowest border border-surface-variant shadow-sm">
-        <h3 className="text-[12px] font-semibold uppercase tracking-wider text-on-surface-variant mb-3">Agent Details</h3>
+        <h3 className="text-[12px] font-semibold text-on-surface-variant mb-3">Agent Details</h3>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-[13px]">
           {[
             { label: 'Agent ID', value: agent.id, mono: true },
@@ -235,7 +237,7 @@ const AgentDetailPage = () => {
             { label: 'Registered', value: formatRelative(agent.created_at) },
           ].map((item) => (
             <div key={item.label}>
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant mb-0.5">{item.label}</p>
+              <p className="text-[11px] font-semibold text-on-surface-variant mb-0.5">{item.label}</p>
               <p className={`text-on-surface break-all ${item.mono ? 'font-mono text-[11px]' : 'font-medium'}`}>
                 {item.value}
               </p>

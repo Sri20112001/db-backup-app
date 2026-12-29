@@ -1,6 +1,7 @@
 import { ArrowRight } from 'lucide-react'
 import StatusBadge from '@/components/StatusBadge'
 import { formatBytes, formatDuration, formatRelative } from '@/utils/format'
+import { typeLabel } from '@/components/ui/typeLabel'
 import type { BackupRun } from '@/types'
 
 const MAX_RUNS = 10
@@ -19,10 +20,7 @@ const RecentRunsTable = ({ runs, isLoading, onOpenRun, onViewAll, onNewJob }: Re
 
   <div className="flex flex-col flex-1 min-h-0 rounded-lg bg-surface-container-lowest shadow-sm overflow-hidden border border-surface-variant">
     <div className="px-4 py-2.5 flex items-center justify-between bg-surface-container-low/30 shrink-0">
-      <div>
-        <h2 className="text-[13px] font-semibold text-on-surface">Recent Backup Executions</h2>
-        <p className="text-[11px] text-on-surface-variant">Real-time pipeline run log</p>
-      </div>
+      <h2 className="text-[13px] font-semibold text-on-surface">Recent runs</h2>
       <button type="button" onClick={onViewAll} className="inline-flex items-center gap-1 text-[12px] text-primary hover:underline shrink-0">
         View all
         <ArrowRight size={13} />
@@ -31,8 +29,8 @@ const RecentRunsTable = ({ runs, isLoading, onOpenRun, onViewAll, onNewJob }: Re
     <div className="flex-1 min-h-0 overflow-y-auto">
       <table className="w-full text-left border-collapse">
         <thead className="sticky top-0 z-10">
-          <tr className="bg-surface-container-low text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">
-            {['Status', 'Job', 'Type', 'Started', 'Duration', 'Uploaded', 'Category', ''].map((h) => (
+          <tr className="bg-surface-container-low text-[11px] font-semibold text-on-surface-variant">
+            {['Status', 'Job', 'Type', 'Started', 'Duration', 'Uploaded', 'Problem', ''].map((h) => (
               <th key={h} className="py-2 px-3 bg-surface-container-low">{h}</th>
             ))}
           </tr>
@@ -69,14 +67,12 @@ const RecentRunsTable = ({ runs, isLoading, onOpenRun, onViewAll, onNewJob }: Re
             >
               <td className="py-2 px-3"><StatusBadge status={run.status} size="sm" /></td>
               <td className="py-2 px-3 font-medium text-on-surface whitespace-nowrap">{run.backup_job?.name ?? '—'}</td>
-              <td className="py-2 px-3">
-                <span className="px-1.5 py-0.5 rounded bg-surface-container-high text-on-surface-variant font-mono text-[11px]">
-                  {run.source_type || run.backup_job?.source_type}
-                </span>
+              <td className="py-2 px-3 text-[12px] text-on-surface-variant whitespace-nowrap">
+                {typeLabel(run.source_type || run.backup_job?.source_type)}
               </td>
               <td className="py-2 px-3 text-[12px] text-on-surface-variant whitespace-nowrap">{formatRelative(run.started_at)}</td>
-              <td className="py-2 px-3 font-mono text-[12px] whitespace-nowrap">{formatDuration(run.duration_seconds)}</td>
-              <td className="py-2 px-3 font-mono text-[12px] whitespace-nowrap">{formatBytes(run.bytes_uploaded)}</td>
+              <td className="py-2 px-3 text-[12px] tabular-nums whitespace-nowrap">{formatDuration(run.duration_seconds)}</td>
+              <td className="py-2 px-3 text-[12px] tabular-nums whitespace-nowrap">{formatBytes(run.bytes_uploaded)}</td>
               <td className="py-2 px-3">
                 {run.failure_category ? (
                   <span className="px-1.5 py-0.5 rounded bg-error-container text-on-error-container font-mono text-[11px]">
