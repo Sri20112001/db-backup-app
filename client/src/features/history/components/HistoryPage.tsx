@@ -3,6 +3,7 @@ import { runApi } from '@/services/api'
 import { useAuthStore } from '@/store/authStore'
 import { useUIStore } from '@/store/uiStore'
 import type { BackupRun, BackupRunStatus } from '@/types'
+import { typeLabel } from '@/components/ui/typeLabel'
 import StatusBadge from '@/components/StatusBadge'
 import EmptyState from '@/components/EmptyState'
 import { SkeletonRow } from '@/components/Skeleton'
@@ -195,7 +196,7 @@ const HistoryPage = () => {
         <div className="flex-1 min-h-0 overflow-auto">
           <table className="w-full text-left border-collapse">
             <thead className="sticky top-0 z-10">
-              <tr className="bg-surface-container-low text-[12px] font-semibold uppercase tracking-wider text-on-surface-variant">
+              <tr className="bg-surface-container-low text-[12px] font-semibold text-on-surface-variant">
                 <th className="py-2.5 px-4 whitespace-nowrap">Status</th>
                 <SortableTh label="Job Name" sortKey="job" activeKey={sortKey} dir={sortDir} onToggle={toggleSort} />
                 <th className="py-2.5 px-4 whitespace-nowrap">Source</th>
@@ -226,16 +227,14 @@ const HistoryPage = () => {
                   <td className="py-3 px-4 font-medium">
                     {run.backup_job?.name ?? '—'}
                     {run.retry_attempt > 0 && (
-                      <span className="ml-1.5 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-surface-container-high text-on-surface-variant font-mono text-[10px]" title={run.retry_of_run_id ? `Retry of run ${run.retry_of_run_id.slice(0, 8)}` : 'Automatic retry'}>
+                      <span className="ml-1.5 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-surface-container-high text-on-surface-variant font-mono text-[11px]" title={run.retry_of_run_id ? `Retry of run ${run.retry_of_run_id.slice(0, 8)}` : 'Automatic retry'}>
                         <RotateCw size={10} />
                         {run.retry_attempt}
                       </span>
                     )}
                   </td>
                   <td className="py-3 px-4">
-                    <span className="px-1.5 py-0.5 rounded bg-surface-container-high text-on-surface-variant font-mono text-[11px]">
-                      {run.source_type || run.backup_job?.source_type || '—'}
-                    </span>
+                    <span className="text-[12px] text-on-surface-variant">{typeLabel(run.source_type || run.backup_job?.source_type || '—')}</span>
                   </td>
                   <td className="py-3 px-4 font-mono text-[12px] text-on-surface-variant">{run.agent_name ?? '—'}</td>
                   <td className="py-3 px-4 text-[12px] text-on-surface-variant">{formatRelative(run.started_at)}</td>

@@ -216,7 +216,7 @@ const AgentsPage = () => {
             <div
               key={agent.id}
               onClick={() => navigate(`/agents/${agent.id}`)}
-              className="flex flex-col gap-3 p-5 rounded-xl bg-surface-container-lowest border border-surface-variant shadow-sm hover:shadow-md transition-all cursor-pointer"
+              className="flex flex-col gap-3 p-5 rounded-xl bg-surface-container-lowest border border-surface-variant shadow-sm hover:border-outline transition-all cursor-pointer"
             >
               <div className="flex items-start justify-between">
                 <div className="flex items-center gap-3">

@@ -215,7 +215,7 @@ const ConnectionsPage = () => {
             const badge = connectionBadge(c)
             return (
             <div key={c.id} onClick={() => navigate(`/connections/${c.id}`)}
-              className="bg-surface-container-lowest border border-surface-variant rounded-xl p-4 flex flex-col gap-2.5 shadow-sm cursor-pointer hover:shadow-md transition-shadow">
+              className="bg-surface-container-lowest border border-surface-variant rounded-xl p-4 flex flex-col gap-2.5 shadow-sm cursor-pointer hover:border-outline transition-shadow">
               <div className="flex items-start justify-between gap-2">
                 <div className="flex items-center gap-3 min-w-0">
                   <span className="shrink-0 w-9 h-9 rounded-lg bg-surface-container-high/60 border border-surface-variant flex items-center justify-center">

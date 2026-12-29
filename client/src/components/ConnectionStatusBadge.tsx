@@ -22,7 +22,7 @@ export const ConnectionStatusBadge = () => {
       ) : (
         <WifiOff size={12} className="shrink-0" />
       )}
-      <span className="hidden sm:inline">
+      <span className="sr-only sm:not-sr-only xl:sr-only min-[1400px]:not-sr-only">
         {status === 'connecting' ? 'Reconnecting…' : 'Live sync offline'}
       </span>
     </div>

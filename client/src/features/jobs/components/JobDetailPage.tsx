@@ -18,6 +18,8 @@ import { useRealtimeStore, mergeRunPatch } from '@/store/realtimeStore'
 import { formatBytes, formatDuration, formatRelative } from '@/utils/format'
 import { ArrowRight, ChevronRight, Play, Loader2 } from 'lucide-react'
 import normalizeWindowsPath from '@/utils/normalizeWindowsPath'
+import { typeLabel } from '@/components/ui/typeLabel'
+import { describeSchedule } from '@/utils/schedule'
 import Action3DButton from '@/components/ui/Action3DButton'
 import { Page } from '@/components/Page'
 import { STARTING_RUN_ID, withStartedRun, withStartingRun, type JobDetail } from '../utils/jobDetail'
@@ -150,12 +152,12 @@ const JobDetailPage = () => {
       {/* Header card */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-5 rounded-xl bg-surface-container-lowest border border-surface-variant shadow-sm">
         <div className="flex items-center gap-4">
-          <StatusBadge status={job.enabled ? 'ONLINE' : 'OFFLINE'} />
+          <StatusBadge status={job.enabled ? 'ENABLED' : 'DISABLED'} />
             <div>
               <h1 className="text-[20px] font-semibold text-on-surface">{job.name}</h1>
               <div className="flex items-center gap-2 mt-1 flex-wrap">
-                <span className="px-2 py-0.5 rounded bg-surface-container-high text-on-surface-variant text-[11px] font-medium uppercase">
-                  {job.source_type.replace('_', ' ')}
+                <span className="px-2 py-0.5 rounded bg-surface-container-high text-on-surface-variant text-[11px] font-medium">
+                  {typeLabel(job.source_type)}
                 </span>
                 {job.policy ? (
                   <span className="px-2 py-0.5 rounded bg-primary-container text-on-primary-container text-[11px] font-medium" title={`Schedule: ${job.policy.cron_expr || 'manual'} · Retention: ${job.policy.retention_days}d${job.policy.max_retries > 0 ? ` · Retries: ${job.policy.max_retries}` : ''}`}>
@@ -212,7 +214,7 @@ const JobDetailPage = () => {
         {/* Left: run history */}
         <div className="lg:col-span-8 flex flex-col gap-4">
           <div className="flex items-center justify-between gap-3 flex-wrap">
-            <h2 className="text-[14px] font-semibold uppercase tracking-wider text-on-surface-variant">Run History</h2>
+            <h2 className="text-[14px] font-semibold text-on-surface-variant">Run History</h2>
             <div className="flex items-center gap-1.5">
               {RUN_STATUS_FILTERS.map((f) => (
                 <button
@@ -234,7 +236,7 @@ const JobDetailPage = () => {
             <div className="overflow-auto max-h-[380px]">
               <table className="w-full text-left border-collapse">
                 <thead className="sticky top-0 z-10">
-                  <tr className="bg-surface-container-low text-[12px] font-semibold uppercase tracking-wider text-on-surface-variant">
+                  <tr className="bg-surface-container-low text-[12px] font-semibold text-on-surface-variant">
                     <th className="py-2.5 px-4">Status</th>
                     <SortableTh label="Started" sortKey="started" activeKey={sortKey} dir={sortDir} onToggle={toggleSort} />
                     <SortableTh label="Duration" sortKey="duration" activeKey={sortKey} dir={sortDir} onToggle={toggleSort} />
@@ -281,14 +283,13 @@ const JobDetailPage = () => {
         <div className="lg:col-span-4 flex flex-col gap-4">
           <ConfigCard title="Configuration" items={[
             { label: 'Source', value: job.source_path || job.source_database || '—', mono: true },
-            { label: 'Mode', value: job.mode },
+            { label: 'Compressed', value: job.mode === 'COMPRESSED' ? 'Yes' : 'No' },
             { label: 'Encrypted', value: job.encrypted ? 'AES-256-GCM' : 'No' },
             { label: 'Retention', value: `${job.retention_days} days` },
           ]} />
           {job.schedule && (
             <ConfigCard title="Schedule" items={[
-              { label: 'Cron', value: job.schedule.cron_expr, mono: true },
-              { label: 'Timezone', value: job.schedule.timezone },
+              { label: 'Runs', value: describeSchedule(job.schedule.cron_expr, job.schedule.timezone) },
             ]} />
           )}
           <ConfigCard title="Storage" items={[
@@ -332,7 +333,7 @@ type RunSortKey = (typeof RUN_SORT_KEYS)[number]
 
 const ConfigCard = ({ title, items }: { title: string; items: { label: string; value: string; mono?: boolean }[] }) => (
   <div className="p-4 rounded-xl bg-surface-container-lowest border border-surface-variant shadow-sm">
-    <h3 className="text-[12px] font-semibold uppercase tracking-wider text-on-surface-variant mb-3">{title}</h3>
+    <h3 className="text-[12px] font-semibold text-on-surface-variant mb-3">{title}</h3>
     <div className="flex flex-col gap-2">
       {items.map((item) => (
         <div key={item.label} className="flex items-start gap-3 text-[13px]">

@@ -1,6 +1,7 @@
 import type { Dispatch, SetStateAction } from 'react'
 import { AlertTriangle, ArrowLeft, ArrowRight, Check, Loader2 } from 'lucide-react'
 import Modal from '@/components/ui/modal/Modal'
+import { typeLabel } from '@/components/ui/typeLabel'
 import StatusBadge from '@/components/StatusBadge'
 import { formatRelative } from '@/utils/format'
 import type { Agent, BackupRun, DatabaseConnection } from '@/types'
@@ -68,7 +69,7 @@ export default function RestoreWizardModal({
                 >
                   {i < wizardStep ? <Check size={14} /> : i + 1}
                 </div>
-                <span className="text-[10px] text-on-surface-variant mt-1 text-center">{s}</span>
+                <span className="text-[11px] text-on-surface-variant mt-1 text-center">{s}</span>
               </div>
               {i < 2 && (
                 <div className={`h-0.5 flex-1 mx-1 mb-4 ${i < wizardStep ? 'bg-primary' : 'bg-surface-container-high'}`} />
@@ -100,7 +101,7 @@ export default function RestoreWizardModal({
                     <div className="flex-1 min-w-0">
                       <p className="text-[13px] font-semibold text-on-surface">{run.backup_job?.name ?? '—'}</p>
                       <p className="text-[11px] text-on-surface-variant">
-                        {formatRelative(run.completed_at)} · {run.backup_job?.source_type}
+                        {formatRelative(run.completed_at)} · {typeLabel(run.backup_job?.source_type)}
                       </p>
                     </div>
                     <StatusBadge status={run.status} size="sm" />

@@ -148,7 +148,7 @@ const SettingsPage = () => {
             <div className="overflow-y-auto max-h-[420px]">
             <table className="w-full text-left border-collapse">
               <thead className="sticky top-0 z-10">
-                <tr className="bg-surface-container-low text-[12px] font-semibold uppercase tracking-wider text-on-surface-variant">
+                <tr className="bg-surface-container-low text-[12px] font-semibold text-on-surface-variant">
                   {['Member', 'Username', 'Role', 'Actions'].map((h) => (
                     <th key={h} className="py-2.5 px-4">{h}</th>
                   ))}

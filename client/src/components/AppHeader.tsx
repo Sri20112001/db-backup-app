@@ -80,7 +80,7 @@ const AppHeader = () => {
             </button>
 
             <NavLink to="/" className="flex items-center gap-2.5 shrink-0 group" title="VaultGuard — Command Center">
-              <div className="w-9 h-9 rounded-lg bg-surface-container-highest flex items-center justify-center border border-outline-variant/30 shadow-inner">
+              <div className="w-9 h-9 rounded-lg bg-surface-container-highest flex items-center justify-center border border-outline-variant/30">
                 <Logo className="w-[22px] h-[22px]" />
               </div>
               <div className="flex flex-col leading-tight">
@@ -95,21 +95,21 @@ const AppHeader = () => {
           </div>
 
           {/* Desktop Primary nav: labels from xl up */}
-          <nav className="hidden xl:flex flex-1 min-w-0 items-center gap-1 overflow-x-auto px-2">
+          <nav className="hidden xl:flex flex-1 min-w-0 items-center gap-0.5 overflow-x-auto px-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {navItems.map((item) => (
               <NavLink
                 key={item.path}
                 to={item.path}
                 title={item.label}
                 className={({ isActive }) =>
-                  `shrink-0 flex items-center gap-1.5 h-9 px-2.5 rounded-lg text-[12.5px] font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-primary/20 ${
+                  `shrink-0 flex items-center gap-1.5 h-9 px-2 min-[1400px]:px-2.5 rounded-lg text-[12.5px] font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-primary/20 ${
                     isActive
-                      ? 'bg-primary text-on-primary shadow-sm'
+                      ? 'bg-surface-container-high text-on-surface'
                       : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface'
                   }`
                 }
               >
-                <item.icon size={16} />
+                <item.icon size={16} className="hidden min-[1600px]:block" />
                 <span>{item.label}</span>
               </NavLink>
             ))}
@@ -126,7 +126,7 @@ const AppHeader = () => {
             >
               <Search size={13} />
               <span className="hidden md:inline">Jump</span>
-              <kbd className="px-1 py-0.2 text-[10px] font-mono rounded bg-surface-container-high text-on-surface-variant">
+              <kbd className="px-1 py-0.2 text-[11px] font-mono rounded bg-surface-container-high text-on-surface-variant">
                 Ctrl K
               </kbd>
             </button>
@@ -149,7 +149,7 @@ const AppHeader = () => {
               to="/settings"
               aria-label="Settings"
               className={({ isActive }) =>
-                isActive ? `${iconBtnBase} bg-primary text-on-primary` : iconBtn
+                isActive ? `${iconBtnBase} bg-surface-container-high text-on-surface` : iconBtn
               }
             >
               <Settings size={17} />
@@ -228,7 +228,7 @@ const AppHeader = () => {
                 </span>
               </div>
 
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant px-2.5 py-1">
+              <div className="text-[11px] font-semibold text-on-surface-variant px-2.5 py-1">
                 Navigation
               </div>
 
@@ -239,7 +239,7 @@ const AppHeader = () => {
                   className={({ isActive }) =>
                     `flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-[13px] font-medium transition-colors ${
                       isActive
-                        ? 'bg-primary text-on-primary shadow-xs'
+                        ? 'bg-surface-container-high text-on-surface'
                         : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface'
                     }`
                   }

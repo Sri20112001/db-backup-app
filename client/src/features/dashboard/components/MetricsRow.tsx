@@ -13,40 +13,49 @@ interface MetricsRowProps {
 // execution tile so the row never wraps to a second line.
 const MetricsRow = ({ overview, isLoading }: MetricsRowProps) => {
   const breaches = overview?.sla_breaches_24h ?? 0
-  const agentsTotal = (overview?.agents_online ?? 0) + (overview?.agents_offline ?? 0)
-  
+  const failed = overview?.failed_runs ?? 0
+  const online = overview?.agents_online ?? 0
+  const offline = overview?.agents_offline ?? 0
+  const agentsTotal = online + offline
+
+  let agentsSub = 'All online'
+  if (agentsTotal === 0) agentsSub = 'None added yet'
+  else if (offline > 0) agentsSub = `${offline} offline`
+
+  let runsSub = failed > 0 ? `${failed} failed in 24 hours` : 'None failed in 24 hours'
+  if (breaches > 0) runsSub += `, ${breaches} over the time limit`
+
   return (
     <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 shrink-0">
       {isLoading ? (
         [...Array(4)].map((_, i) => <SkeletonCard key={i} />)
       ) : (
         <>
-          <MetricTile 
-            Icon={LayoutGrid} iconBg="bg-primary-container" iconColor="text-primary"
-            label="Backup Jobs" 
+          <MetricTile
+            Icon={LayoutGrid}
+            label="Backup jobs"
             value={overview?.total_jobs ?? 0}
-            sub={`${overview?.enabled_jobs ?? 0} active`} 
+            sub={`${overview?.enabled_jobs ?? 0} active`}
           />
-          <MetricTile 
-            Icon={Radio} iconBg="bg-primary-container" iconColor="text-on-primary-container"
-            label="Agents Online"
-            value={overview?.agents_online ?? 0}
-            valueFormatter={(val) => `${Math.round(val)}/${agentsTotal}`}
-            sub={overview && overview.agents_offline > 0 ? `${overview.agents_offline} offline` : 'Fleet healthy'} 
+          <MetricTile
+            Icon={Radio}
+            label="Agents online"
+            value={agentsTotal === 0 ? 0 : `${online} of ${agentsTotal}`}
+            sub={agentsSub}
+            hasAlert={offline > 0}
           />
-          <MetricTile 
-            Icon={FolderArchive} iconBg="bg-primary-container/50" iconColor="text-on-primary-container"
-            label="Storage" 
-            value={overview?.total_bytes ?? 0}
-            valueFormatter={formatBytes}
-            sub="Total uploaded" 
+          <MetricTile
+            Icon={FolderArchive}
+            label="Storage"
+            value={formatBytes(overview?.total_bytes ?? 0)}
+            sub="Total uploaded"
           />
-          <MetricTile 
-            Icon={BadgeCheck} iconBg={breaches > 0 ? 'bg-error-container' : 'bg-primary-container'} iconColor={breaches > 0 ? 'text-error' : 'text-primary'}
-            label="24h Runs" 
+          <MetricTile
+            Icon={BadgeCheck}
+            label="Successful runs"
             value={overview?.successful_runs ?? 0}
-            valueFormatter={(val) => `${Math.round(val)}✓ ${overview?.failed_runs ?? 0}✗`}
-            sub={breaches > 0 ? `${breaches} SLA breach${breaches > 1 ? 'es' : ''}` : 'Successful / Failed'} 
+            sub={runsSub}
+            hasAlert={failed > 0 || breaches > 0}
           />
         </>
       )}

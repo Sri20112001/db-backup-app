@@ -27,7 +27,7 @@ const SortableTh = ({
         type="button"
         onClick={() => onToggle(sortKey)}
         title={`Sort by ${label}`}
-        className={`inline-flex items-center gap-1 uppercase tracking-wider transition-colors ${
+        className={`inline-flex items-center gap-1 transition-colors ${
           active ? 'text-primary' : 'hover:text-on-surface'
         }`}
       >
