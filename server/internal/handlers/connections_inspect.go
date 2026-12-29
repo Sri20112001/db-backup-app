@@ -10,6 +10,7 @@ import (
 
 	"github.com/backup-saas/server/internal/dbinspect"
 	"github.com/backup-saas/server/internal/models"
+	"github.com/backup-saas/server/internal/netguard"
 	"github.com/gin-gonic/gin"
 )
 
@@ -19,6 +20,9 @@ import (
 func (h *ConnectionHandler) Test(c *gin.Context) {
 	conn, ok := h.loadOwned(c)
 	if !ok {
+		return
+	}
+	if !refuseInternalHost(c, conn.Host) {
 		return
 	}
 	password, err := decrypt(h.encKey, conn.EncryptedPassword)
@@ -77,6 +81,9 @@ func (h *ConnectionHandler) Databases(c *gin.Context) {
 	if !ok {
 		return
 	}
+	if !refuseInternalHost(c, conn.Host) {
+		return
+	}
 	if password, err := decrypt(h.encKey, conn.EncryptedPassword); err == nil {
 		ctx, cancel := context.WithTimeout(c.Request.Context(), 45*time.Second)
 		defer cancel()
@@ -104,6 +111,9 @@ func (h *ConnectionHandler) Databases(c *gin.Context) {
 func (h *ConnectionHandler) Tables(c *gin.Context) {
 	conn, ok := h.loadOwned(c)
 	if !ok {
+		return
+	}
+	if !refuseInternalHost(c, conn.Host) {
 		return
 	}
 	dbName := strings.TrimSpace(c.Param("dbname"))
@@ -151,8 +161,21 @@ func (h *ConnectionHandler) markStatus(conn *models.DatabaseConnection, st model
 	h.db.Model(conn).Updates(map[string]interface{}{"status": string(st), "last_checked_at": &now})
 }
 
+// refuseInternalHost stops connection tests from probing internal networks
+// from the server. It writes the error response and returns false when refused.
+func refuseInternalHost(c *gin.Context, host string) bool {
+	if _, err := netguard.Check(c.Request.Context(), host); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"status": "error", "error": "host is not allowed: " + err.Error()})
+		return false
+	}
+	return true
+}
+
 func testTCP(ctx context.Context, host string, port int) error {
 	d := net.Dialer{Timeout: 10 * time.Second}
+	if _, err := netguard.Check(ctx, host); err != nil {
+		return err
+	}
 	nc, err := d.DialContext(ctx, "tcp", fmt.Sprintf("%s:%d", host, port))
 	if err != nil {
 		return err

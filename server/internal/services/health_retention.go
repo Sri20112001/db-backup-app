@@ -2,6 +2,8 @@ package services
 
 import (
 	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/backup-saas/server/internal/models"
@@ -165,12 +167,24 @@ func deleteRunFiles(run models.BackupRun, target models.StorageTarget, artifacts
 	for _, a := range artifacts {
 		paths = append(paths, a.StoragePath)
 	}
+	root := filepath.Clean(target.Path)
+	if target.Path == "" || root == "." || root == string(filepath.Separator) {
+		log.Warn().Str("run_id", run.ID.String()).Msg("retention: local target has no safe root, files left in place")
+		return
+	}
 	for _, p := range paths {
 		if p == "" || seen[p] {
 			continue
 		}
 		seen[p] = true
-		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
+		// Paths come from the agent, so they are not trusted: delete only files
+		// inside this target's root directory, never anything else on the disk.
+		abs, err := filepath.Abs(p)
+		if err != nil || !withinRoot(root, abs) {
+			log.Warn().Str("path", p).Str("root", root).Msg("retention: path outside storage root, not deleted")
+			continue
+		}
+		if err := os.Remove(abs); err != nil && !os.IsNotExist(err) {
 			log.Warn().Err(err).Str("path", p).Msg("retention: file delete failed")
 		}
 	}
@@ -197,4 +211,13 @@ func (h *HealthMonitor) enforceAlertRetention() {
 			Int("days", h.alertRetentionDays).
 			Msg("alert retention: deleted expired alerts")
 	}
+}
+
+// withinRoot reports whether abs is strictly inside root (both already absolute).
+func withinRoot(root, abs string) bool {
+	rel, err := filepath.Rel(root, abs)
+	if err != nil {
+		return false
+	}
+	return rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }

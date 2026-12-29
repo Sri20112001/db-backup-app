@@ -42,6 +42,9 @@ type Config struct {
 	// before the health monitor prunes them (firing alerts are never pruned).
 	// 0 disables alert retention entirely.
 	AlertRetentionDays int
+	// TrustedProxies lists the proxy addresses whose X-Forwarded-For header is
+	// believed (TRUSTED_PROXIES, comma-separated IPs or CIDRs).
+	TrustedProxies []string
 }
 
 func Load() *Config {
@@ -103,6 +106,7 @@ func Load() *Config {
 		TLSCertFile: getEnv("TLS_CERT_FILE", ""),
 		TLSKeyFile:  getEnv("TLS_KEY_FILE", ""),
 		AlertRetentionDays: getEnvInt("ALERT_RETENTION_DAYS", 90),
+		TrustedProxies:     splitList(getEnv("TRUSTED_PROXIES", "127.0.0.1,::1")),
 	}
 }
 
@@ -165,4 +169,15 @@ func getEnvInt(key string, fallback int) int {
 		}
 	}
 	return fallback
+}
+
+// splitList turns "a, b,,c" into [a b c]. An empty value gives no entries.
+func splitList(v string) []string {
+	var out []string
+	for _, part := range strings.Split(v, ",") {
+		if p := strings.TrimSpace(part); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }

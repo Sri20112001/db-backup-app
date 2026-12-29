@@ -21,6 +21,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/backup-saas/server/internal/cache"
 	"github.com/backup-saas/server/internal/models"
+	"github.com/backup-saas/server/internal/netguard"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -191,10 +192,17 @@ func (h *StorageHandler) TestConnection(c *gin.Context) {
 	}
 	var optFns []func(*s3.Options)
 	if endpoint := strings.TrimSpace(target.Endpoint); endpoint != "" {
+		if err := netguard.CheckURL(c.Request.Context(), endpoint); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "endpoint is not allowed: " + err.Error()})
+			return
+		}
 		optFns = append(optFns, func(o *s3.Options) {
 			o.BaseEndpoint = aws.String(endpoint)
 		})
 	}
+	optFns = append(optFns, func(o *s3.Options) {
+		o.HTTPClient = netguard.HTTPClient(30 * time.Second)
+	})
 	if target.UsePathStyle {
 		optFns = append(optFns, func(o *s3.Options) {
 			o.UsePathStyle = true
@@ -308,13 +316,13 @@ func (h *StorageHandler) CreateRegion(c *gin.Context) {
 		provider = "CUSTOM"
 	}
 	region := models.S3Region{
-		Base:      models.Base{ID: uuid.New()},
-		Code:      code,
-		Name:      strings.TrimSpace(req.Name),
-		Provider:  provider,
-		Endpoint:  strings.TrimSpace(req.Endpoint),
-		IsSystem:  false,
-		Active:    true,
+		Base:     models.Base{ID: uuid.New()},
+		Code:     code,
+		Name:     strings.TrimSpace(req.Name),
+		Provider: provider,
+		Endpoint: strings.TrimSpace(req.Endpoint),
+		IsSystem: false,
+		Active:   true,
 	}
 	if err := h.db.Create(&region).Error; err != nil {
 		if strings.Contains(err.Error(), "duplicate") || strings.Contains(err.Error(), "uni_s3_regions_code") {

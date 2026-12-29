@@ -214,6 +214,19 @@ func (h *BackupJobHandler) Create(c *gin.Context) {
 		return
 	}
 
+	// The agent and storage must belong to this organization. Without this a
+	// job could run on, or write to, another customer's machine or bucket.
+	var ownAgent models.Agent
+	if err := h.db.Where("id = ? AND organization_id = ? AND revoked_at IS NULL", agentID, orgID).First(&ownAgent).Error; err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "agent not found in this organization"})
+		return
+	}
+	var ownTarget models.StorageTarget
+	if err := h.db.Where("id = ? AND organization_id = ?", storageID, orgID).First(&ownTarget).Error; err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "storage target not found in this organization"})
+		return
+	}
+
 	mode := req.Mode
 	if mode == "" {
 		mode = models.ModeNormal

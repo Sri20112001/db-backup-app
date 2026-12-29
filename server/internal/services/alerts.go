@@ -2,6 +2,7 @@ package services
 
 import (
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/backup-saas/server/internal/models"
+	"github.com/backup-saas/server/internal/netguard"
 	"github.com/backup-saas/server/internal/realtime"
 	"github.com/google/uuid"
 	"github.com/rs/zerolog/log"
@@ -30,7 +32,7 @@ type AlertInput struct {
 	Message      string
 	BackupJobID  *uuid.UUID
 	AgentID      *uuid.UUID
-	DedupKey     string // empty = always create a new row
+	DedupKey     string               // empty = always create a new row
 	Severity     models.AlertSeverity // empty = derived from Type
 	EmailSubject string               // empty = no email
 	EmailBody    string
@@ -285,6 +287,10 @@ func dispatchWebhook(db *gorm.DB, orgID uuid.UUID, alert *models.Alert) {
 	}
 	endpoint, secret := s.WebhookURL, s.WebhookSecret
 	go func() {
+		if err := netguard.CheckURL(context.Background(), endpoint); err != nil {
+			log.Warn().Err(err).Str("org_id", orgID.String()).Msg("webhook: destination refused")
+			return
+		}
 		req, err := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(payload))
 		if err != nil {
 			log.Warn().Err(err).Str("org_id", orgID.String()).Msg("webhook: build request failed")
@@ -297,7 +303,7 @@ func dispatchWebhook(db *gorm.DB, orgID uuid.UUID, alert *models.Alert) {
 			mac.Write(payload)
 			req.Header.Set("X-VaultGuard-Signature", "sha256="+hex.EncodeToString(mac.Sum(nil)))
 		}
-		client := &http.Client{Timeout: 10 * time.Second}
+		client := netguard.HTTPClient(10 * time.Second)
 		resp, err := client.Do(req)
 		if err != nil {
 			log.Warn().Err(err).Str("org_id", orgID.String()).Msg("webhook: delivery failed")

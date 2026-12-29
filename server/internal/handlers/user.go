@@ -6,7 +6,6 @@ import (
 	"github.com/backup-saas/server/internal/models"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
-	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 )
 
@@ -27,10 +26,9 @@ func (h *UserHandler) ListMembers(c *gin.Context) {
 }
 
 type createMemberRequest struct {
-	Email    string             `json:"email" binding:"required"`
-	Name     string             `json:"name"`
-	Password string             `json:"password" binding:"required,min=8"`
-	Role     models.MemberRole  `json:"role" binding:"required"`
+	Email string            `json:"email" binding:"required"`
+	Name  string            `json:"name"`
+	Role  models.MemberRole `json:"role" binding:"required"`
 }
 
 func (h *UserHandler) InviteMember(c *gin.Context) {
@@ -54,17 +52,19 @@ func (h *UserHandler) InviteMember(c *gin.Context) {
 		return
 	}
 
+	actor := models.MemberRole(c.GetString("member_role"))
+	if req.Role == models.RoleOwner && actor != models.RoleOwner {
+		c.JSON(http.StatusForbidden, gin.H{"error": "only an owner can grant the owner role"})
+		return
+	}
+
+	// Members are added by existing accounts only. Creating an account here
+	// would let an admin choose the password for an email address they do not
+	// control, and so claim that person's account before they sign up.
 	var user models.User
 	if err := h.db.Where("email = ?", req.Email).First(&user).Error; err != nil {
-		// Create user with provided password
-		hash, _ := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
-		user = models.User{
-			Base:         models.Base{ID: uuid.New()},
-			Email:        req.Email,
-			Name:         req.Name,
-			PasswordHash: string(hash),
-		}
-		h.db.Create(&user)
+		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": "that person must create an account before they can be added"})
+		return
 	}
 
 	// Check not already a member
@@ -105,6 +105,9 @@ func (h *UserHandler) UpdateRole(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
+	if !h.canManageMember(c, orgID, memberID, req.Role) {
+		return
+	}
 
 	result := h.db.Model(&models.OrganizationMember{}).
 		Where("organization_id = ? AND user_id = ?", orgID, memberID).
@@ -124,9 +127,36 @@ func (h *UserHandler) RemoveMember(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid user_id"})
 		return
 	}
+	if !h.canManageMember(c, orgID, memberID, "") {
+		return
+	}
 	h.db.Where("organization_id = ? AND user_id = ?", orgID, memberID).
 		Delete(&models.OrganizationMember{})
 	c.JSON(http.StatusNoContent, nil)
+}
+
+// canManageMember enforces who may change whom. Admins cannot change an owner,
+// cannot make anyone an owner, and cannot change their own role. newRole is
+// empty when the action is a removal. It writes the error response when refusing.
+func (h *UserHandler) canManageMember(c *gin.Context, orgID, memberID uuid.UUID, newRole models.MemberRole) bool {
+	actor := models.MemberRole(c.GetString("member_role"))
+	if actor == models.RoleOwner {
+		return true
+	}
+	if c.GetString("user_id") == memberID.String() {
+		c.JSON(http.StatusForbidden, gin.H{"error": "you cannot change your own membership"})
+		return false
+	}
+	if newRole == models.RoleOwner {
+		c.JSON(http.StatusForbidden, gin.H{"error": "only an owner can grant the owner role"})
+		return false
+	}
+	var target models.OrganizationMember
+	if err := h.db.Where("organization_id = ? AND user_id = ?", orgID, memberID).First(&target).Error; err == nil && target.Role == models.RoleOwner {
+		c.JSON(http.StatusForbidden, gin.H{"error": "only an owner can change an owner"})
+		return false
+	}
+	return true
 }
 
 // Me returns the current authenticated user's profile.

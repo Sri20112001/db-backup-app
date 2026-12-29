@@ -16,6 +16,12 @@ import (
 
 func NewRouter(db *gorm.DB, cfg *config.Config, grpcSrv *grpcserver.Server, hub *realtime.Hub) *gin.Engine {
 	r := gin.New()
+	// Only trust X-Forwarded-For from proxies we run ourselves. By default Gin
+	// trusts every proxy, so a client could send a new fake address per request
+	// and get a fresh login budget each time.
+	if err := r.SetTrustedProxies(cfg.TrustedProxies); err != nil {
+		panic("invalid TRUSTED_PROXIES: " + err.Error())
+	}
 	r.Use(gin.Recovery())
 	r.Use(gin.LoggerWithConfig(gin.LoggerConfig{SkipPaths: []string{"/api/health"}}))
 	r.Use(middleware.CORS(cfg.CORSOrigin))
