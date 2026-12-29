@@ -33,10 +33,10 @@ const AttentionPanel = ({ failedJobs, anomalies, isLoading, startingIds, onRunNo
 
   if (empty) {
     return (
-      <div className="flex items-center gap-2.5 px-4 py-2 rounded-lg bg-success-container border border-success/30 shrink-0">
-        <CheckCircle2 size={15} className="text-success shrink-0" />
-        <p className="text-[13px] font-medium text-on-success-container">
-          All clear — every backup job is healthy.
+      <div className="flex items-center gap-2.5 px-4 py-2 rounded-lg border border-outline-variant bg-surface-container-lowest shrink-0">
+        <CheckCircle2 size={15} className="text-on-surface-variant shrink-0" />
+        <p className="text-[13px] font-medium text-on-surface">
+          Nothing needs attention right now.
         </p>
       </div>
     )

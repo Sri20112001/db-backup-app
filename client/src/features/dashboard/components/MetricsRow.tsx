@@ -32,7 +32,7 @@ const MetricsRow = ({ overview, isLoading }: MetricsRowProps) => {
             label="Agents Online"
             value={overview?.agents_online ?? 0}
             valueFormatter={(val) => `${Math.round(val)}/${agentsTotal}`}
-            sub={overview && overview.agents_offline > 0 ? `${overview.agents_offline} offline` : 'Fleet healthy'} 
+            sub={agentsTotal === 0 ? 'No agents yet' : overview && overview.agents_offline > 0 ? `${overview.agents_offline} offline` : 'All online'} 
           />
           <MetricTile 
             Icon={FolderArchive} iconBg="bg-primary-container/50" iconColor="text-on-primary-container"
